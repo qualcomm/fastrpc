@@ -78,7 +78,6 @@
 
 #define VENDOR_DSP_LOCATION "/vendor/dsp/"
 #define VENDOR_DOM_LOCATION "/vendor/dsp/xdsp/"
-#define HEXAGON_LIBS_PATH_PREFIX CONFIG_BASE_DIR "/hexagon"
 
 char DSP_LIBS_LOCATION[PATH_MAX] = DEFAULT_DSP_SEARCH_PATHS;
 static char DSP_SEARCH_PATHS_CACHE[NUM_DOMAINS][PATH_MAX] = {{0}};
@@ -484,7 +483,7 @@ static bool build_arch_search_path(const char *arch_str, int domain,
   char arch_path[PATH_MAX] = {0};
 
   if (snprintf(arch_path, sizeof(arch_path), "%s/%s",
-               HEXAGON_LIBS_PATH_PREFIX, arch_str) >= (int)sizeof(arch_path)) {
+               CONFIG_BASE_DIR, arch_str) >= (int)sizeof(arch_path)) {
     FARF(ALWAYS,
          "Warning: %s: ARCH path truncated for domain %d, "
          "using DSP_LIBS_LOCATION only",
@@ -599,7 +598,7 @@ static void build_dsp_search_path_cache_for_domain(int domain) {
    * The user-set ADSP_LIBRARY_PATH env is prepended at open-time by
    * apps_std_imp, so the effective resolution order is:
    *   1. ADSP_LIBRARY_PATH (user/container, highest priority)
-   *   2. arch-specific path  (CONFIG_BASE_DIR/hexagon/<arch_str>)
+   *   2. arch-specific path  (CONFIG_BASE_DIR/<arch_str>)
    *   3. DSP_LIBS_LOCATION   (board-specific path from YAML + generic fallback)
    */
   if (!build_arch_search_path(arch_str, domain, domain_path_cache, PATH_MAX)) {
