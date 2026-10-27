@@ -28,6 +28,10 @@ To run the test application, use the following command:
 fastrpc_test -d 3 -U 1 -t linux -a v68
 ```
 
+When FastRPC is configured with `--enable-base-test`, `make install` also
+installs `libbase_test.so` and its skeleton, and `fastrpc_test` runs the
+base-test suite (see `base_test/README.md`) as one more example.
+
 ### Options
 
 - `-d domain`: Run on a specific domain.
