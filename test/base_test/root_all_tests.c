@@ -3,7 +3,11 @@
 
 /**
  * @file root_all_tests.c
- * @brief Root dispatcher for the standalone base-test binary.
+ * @brief Root dispatcher for the base-test binary and legacy runner plugin.
+ *
+ * Built with BASE_TEST_PLUGIN defined, this file provides the run_test() entry
+ * point that test/fastrpc_test.c loads from libbase_test.so; otherwise it
+ * provides main() for the standalone fastrpc-base-test binary.
  */
 
 #include "test_runner/base_test_runner.h"
@@ -12,6 +16,7 @@
 #include "unity_fixture.h"
 #include "unity_internals.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,7 +118,28 @@ static int run_base_tests(int argc, const char *argv[])
     return result;
 }
 
+#ifdef BASE_TEST_PLUGIN
+/* Legacy fastrpc_test plugin ABI; keep in sync with test/fastrpc_test.c. */
+int run_test(int domain_id, bool is_unsignedpd_enabled)
+{
+    char domain_arg[12];
+    char unsigned_pd_arg[2];
+    const char *argv[] = {
+        "base_test",
+        "-d",
+        domain_arg,
+        "-u",
+        unsigned_pd_arg,
+    };
+
+    snprintf(domain_arg, sizeof(domain_arg), "%d", domain_id);
+    snprintf(unsigned_pd_arg, sizeof(unsigned_pd_arg), "%d", is_unsignedpd_enabled ? 1 : 0);
+
+    return run_base_tests((int)(sizeof(argv) / sizeof(argv[0])), argv);
+}
+#else
 int main(int argc, const char *argv[])
 {
     return run_base_tests(argc, argv);
 }
+#endif

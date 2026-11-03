@@ -238,6 +238,13 @@ endif()
 unset(_qaic_status)
 unset(_qaic_error)
 
+option(BASE_TEST_PLUGIN
+    "Build libbase_test.so for test/fastrpc_test instead of fastrpc-base-test" OFF)
+if(BASE_TEST_PLUGIN)
+    # Every static archive is linked into the shared plugin.
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 option(BASE_TEST_WERROR
     "Treat base-test compiler warnings as errors (opt-in)" OFF)
 
@@ -296,3 +303,4 @@ target_link_libraries(common_test_dep INTERFACE
 set(ALL_SUITE_LIBS "")
 set(REGULAR_CATEGORY_DISPATCH_SOURCES "")
 add_subdirectory(test/e2e)
+add_subdirectory(bin)
