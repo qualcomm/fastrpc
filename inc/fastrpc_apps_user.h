@@ -103,6 +103,10 @@ int get_logger_state(int domain);
  */
 int fastrpc_session_open(int domain, int *dev);
 
+/* Unlike fastrpc_session_open(), also spawns/tears down the remote PD. */
+int domain_init(int domain, int *dev);
+void domain_deinit(int domain);
+
 /* Lock and unlock fastrpc session handler */
 void fastrpc_session_lock(int domain);
 void fastrpc_session_unlock(int domain);

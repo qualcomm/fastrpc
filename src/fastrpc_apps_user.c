@@ -466,8 +466,8 @@ static pthread_key_t tlsKey = INVALID_KEY;
 static bool fastrpc_notif_flag = false;
 static int fastrpc_trace = 0;
 
-static int domain_init(int domain, int *dev);
-static void domain_deinit(int domain);
+int domain_init(int domain, int *dev);
+void domain_deinit(int domain);
 static int close_device_node(int domain_id, int dev);
 static const char *get_domain_name_str(int domain_id);
 extern int apps_mem_table_init(void);
@@ -721,6 +721,48 @@ int fastrpc_session_put(int domain) {
     }
   } while (0);
   return ref;
+}
+
+/* Pin/unpin a session for a multi-domain context, invisible otherwise to
+ * remote_handle64_close()'s handle-count teardown check. */
+void fastrpc_session_pin(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    hl->ctx_refs++;
+    pthread_mutex_unlock(&hl->mut);
+  }
+}
+
+void fastrpc_session_unpin(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    if (hl->ctx_refs)
+      hl->ctx_refs--;
+    pthread_mutex_unlock(&hl->mut);
+  }
+}
+
+/* In-flight guard held during context creation, before the pin above is
+ * in place, so a concurrent handle close can't tear the session down. */
+void fastrpc_session_open_ref_get(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    hl->open_refs++;
+    pthread_mutex_unlock(&hl->mut);
+  }
+}
+
+void fastrpc_session_open_ref_put(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    if (hl->open_refs)
+      hl->open_refs--;
+    pthread_mutex_unlock(&hl->mut);
+  }
 }
 
 int fastrpc_session_dev(int domain, int *dev) {
@@ -2198,7 +2240,8 @@ int remote_handle64_close(remote_handle64 handle) {
    *        only 1 multi-domain handle is open (for perf reason,
    *        skip closing of it)
    */
-  if (hlist_lookup(domain)->domainsCount <= 1 && !hlist_lookup(domain)->nondomainsCount)
+  if (hlist_lookup(domain)->domainsCount <= 1 && !hlist_lookup(domain)->nondomainsCount &&
+      !hlist_lookup(domain)->ctx_refs && !hlist_lookup(domain)->open_refs)
     start_deinit = true;
   /*
    * If session termination is not initiated and the remote handle is valid,
@@ -3523,7 +3566,7 @@ static int attach_guestos(int domain) {
   return attach;
 }
 
-static void domain_deinit(int domain) {
+void domain_deinit(int domain) {
   int olddev;
   remote_handle64 handle = 0;
   uint64_t t_kill;
@@ -3570,6 +3613,8 @@ static void domain_deinit(int domain) {
     apps_mem_deinit(domain);
     hlist_lookup(domain)->state = 0;
     hlist_lookup(domain)->ref = 0;
+    hlist_lookup(domain)->ctx_refs = 0;
+    hlist_lookup(domain)->open_refs = 0;
 
     hlist_lookup(domain)->cphandle = 0;
     hlist_lookup(domain)->msghandle = 0;
@@ -4560,7 +4605,7 @@ bail:
   return INVALID_HANDLE;
 }
 
-static int domain_init(int domain, int *dev) {
+int domain_init(int domain, int *dev) {
   int nErr = AEE_SUCCESS, dom = GET_DOMAIN_FROM_EFFEC_DOMAIN_ID(domain), mut_locked = 0;
   remote_handle64 panic_handle = 0;
   struct err_codes *err_codes_to_send = NULL;

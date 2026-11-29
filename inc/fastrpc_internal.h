@@ -654,7 +654,10 @@ struct handle_list {
 	/* Capability flag to check if mapping DMA handle through reverse RPC is supported */
 	int dma_handle_reverse_rpc_map_capability;
 	uint32_t pd_initmem_size;  /** Initial memory allocated for remote userPD */
-	uint32_t refs;       // Number of multi-domain handles + contexts on session
+	uint32_t ctx_refs;   // Number of multi-domain contexts pinning this session
+			     // (keeps the shared session alive across handle churn)
+	uint32_t open_refs;  // In-flight multi-domain context create guard; blocks
+			     // session teardown while a context is mid-setup
 	bool is_session_reserved;   /** Set if session is reserved or used */
 	/* buffer shared with DSP containing initial config parameters */
 	void *proc_sharedbuf;
@@ -870,18 +873,17 @@ int ioctl_optimization(int dev, uint32_t max_concurrency);
 /*
  * Manage multi-domain context in kernel (register / remove)
  *
- * @param[in]     dev            : device for ioctl call
- * @param[in]     req            : type of context manage request
- * @param[in]     user_ctx       : context generated in user
- * @param[in]     domain_ids     : list of domains in context
- * @param[in]     num_domain_ids : number of domains
- * @param[in/out] ctx            : kernel-generated context id. Output ptr
- *                                 for setup req and input value for
- *                                 remove request.
+ * @param[in]     dev     : device for ioctl call
+ * @param[in]     req     : type of context manage request
+ * @param[in]     fds     : fastrpc device fds of the sessions to group
+ *                          (setup only; one fd per session)
+ * @param[in]     num_fds : number of session fds
+ * @param[in/out] ctx     : kernel-generated context id. Output for setup,
+ *                          input for remove.
  *
  * returns 0 on success
  */
-int ioctl_mdctx_manage(int dev, int req, void *user_ctx,
-	unsigned int *domain_ids, unsigned int num_domain_ids, uint64_t *ctx);
+int ioctl_mdctx_manage(int dev, int req, int *fds, unsigned int num_fds,
+	uint64_t *ctx);
 
 #endif // FASTRPC_INTERNAL_H
