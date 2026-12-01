@@ -17,10 +17,11 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -68,7 +69,7 @@ static struct test_callback_context g_callback_ctx;
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -102,15 +103,18 @@ TEST_SETUP(DspQueueClose)
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
@@ -121,7 +125,7 @@ TEST_TEAR_DOWN(DspQueueClose)
 
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -129,21 +133,6 @@ TEST_TEAR_DOWN(DspQueueClose)
 /* ------------------------------------------------------------------------- */
 /* Helper functions                                                           */
 /* ------------------------------------------------------------------------- */
-
-/**
- * @brief Test packet callback function
- */
-static void test_packet_callback(dspqueue_t queue, AEEResult error, void *context)
-{
-    struct test_callback_context *ctx = (struct test_callback_context *)context;
-    if (ctx) {
-        pthread_mutex_lock(&ctx->mutex);
-        ctx->packet_callback_count++;
-        ctx->last_queue = queue;
-        ctx->last_error = error;
-        pthread_mutex_unlock(&ctx->mutex);
-    }
-}
 
 /**
  * @brief Test error callback function
@@ -177,28 +166,8 @@ static dspqueue_t create_default_queue_or_fail(void)
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
-    }
-
-    TEST_ASSERT_NOT_NULL_MESSAGE(queue, "Queue handle should not be NULL");
-    return queue;
-}
-
-/**
- * @brief Helper to create a queue with callbacks
- */
-static dspqueue_t create_queue_with_callbacks_or_fail(void)
-{
-    dspqueue_t queue = NULL;
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback,
-                              test_error_callback, &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-
-    if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create with callbacks failed: 0x%x (%s)\n", ret,
-               test_utils_err_str(ret));
-        TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create with callbacks must succeed");
     }
 
     TEST_ASSERT_NOT_NULL_MESSAGE(queue, "Queue handle should not be NULL");
@@ -216,8 +185,7 @@ static dspqueue_t create_queue_with_sizes_or_fail(uint32_t req_size, uint32_t re
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create with sizes failed: 0x%x (%s)\n", ret,
-               test_utils_err_str(ret));
+        printf("[helper] dspqueue_create with sizes failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create with sizes must succeed");
     }
 
@@ -244,8 +212,8 @@ TEST(DspQueueClose, CloseDefaultQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should return AEE_SUCCESS for valid queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseDefaultQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseDefaultQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue with small queue sizes
@@ -262,8 +230,8 @@ TEST(DspQueueClose, CloseSmallQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for queue with small sizes");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseSmallQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseSmallQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue with medium queue sizes
@@ -280,8 +248,8 @@ TEST(DspQueueClose, CloseMediumQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for queue with medium sizes");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseMediumQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseMediumQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue with large queue sizes
@@ -298,8 +266,8 @@ TEST(DspQueueClose, CloseLargeQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for queue with large sizes");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseLargeQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseLargeQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue with asymmetric queue sizes
@@ -316,32 +284,8 @@ TEST(DspQueueClose, CloseAsymmetricQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(
         AEE_SUCCESS, ret, "dspqueue_close should succeed for queue with asymmetric sizes");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseAsymmetricQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
-
-/**
- * Test: Close a queue with packet callback
- * Expected: Returns AEE_SUCCESS, callback thread properly terminated
- * Type: positive
- */
-TEST(DspQueueClose, CloseQueueWithPacketCallbackSucceeds)
-{
-    dspqueue_t queue = NULL;
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback, NULL,
-                              &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    TEST_ASSERT_NOT_NULL(queue);
-
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_close should succeed for queue with packet callback");
-}
-TEST_CASE_TAGS(DspQueueClose, CloseQueueWithPacketCallbackSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseAsymmetricQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue with error callback
@@ -364,26 +308,8 @@ TEST(DspQueueClose, CloseQueueWithErrorCallbackSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for queue with error callback");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseQueueWithErrorCallbackSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
-
-/**
- * Test: Close a queue with both packet and error callbacks
- * Expected: Returns AEE_SUCCESS, all callback threads properly terminated
- * Type: positive
- */
-TEST(DspQueueClose, CloseQueueWithBothCallbacksSucceeds)
-{
-    dspqueue_t queue = create_queue_with_callbacks_or_fail();
-
-    int ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_close should succeed for queue with both callbacks");
-}
-TEST_CASE_TAGS(DspQueueClose, CloseQueueWithBothCallbacksSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseQueueWithErrorCallbackSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close multiple queues in sequence
@@ -408,8 +334,8 @@ TEST(DspQueueClose, CloseMultipleQueuesSucceeds)
         TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "Each dspqueue_close should succeed");
     }
 }
-TEST_CASE_TAGS(DspQueueClose, CloseMultipleQueuesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseMultipleQueuesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close queues in reverse order of creation
@@ -435,8 +361,8 @@ TEST(DspQueueClose, CloseQueuesReverseOrderSucceeds)
                                         "Each dspqueue_close should succeed in reverse order");
     }
 }
-TEST_CASE_TAGS(DspQueueClose, CloseQueuesReverseOrderSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseQueuesReverseOrderSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue immediately after creation (no operations)
@@ -460,8 +386,8 @@ TEST(DspQueueClose, CloseImmediatelyAfterCreateSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed immediately after create");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseImmediatelyAfterCreateSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseImmediatelyAfterCreateSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue on CDSP domain explicitly
@@ -483,8 +409,8 @@ TEST(DspQueueClose, CloseCdspDomainQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for CDSP domain queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseCdspDomainQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseCdspDomainQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close a queue with maximum valid queue size
@@ -502,8 +428,8 @@ TEST(DspQueueClose, CloseMaximumSizeQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for maximum size queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseMaximumSizeQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseMaximumSizeQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -524,62 +450,8 @@ TEST(DspQueueClose, NullQueuePointerFails)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(
         AEE_EBADPARM, ret, "dspqueue_close with NULL queue pointer should return AEE_EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueClose, NullQueuePointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_close");
-
-/**
- * Test: Call dspqueue_close twice on the same queue (double-close)
- * Expected: Second call returns error (AEE_EBADPARM or similar)
- * Type: negative
- */
-TEST(DspQueueClose, DoubleCloseFails)
-{
-    dspqueue_t queue = create_default_queue_or_fail();
-    int ret;
-
-    /* First close should succeed */
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "First dspqueue_close should succeed");
-
-    /* Second close should fail — may crash the host process (double-free
-     * in glibc tcache) so wrap it with the abort/segfault handler. */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_close(queue);
-        REPORT_ERROR_CODE(ret);
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "Second dspqueue_close (double-close) must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("Second dspqueue_close caused abort/segfault as expected");
-}
-TEST_CASE_TAGS(DspQueueClose, DoubleCloseFails, "DspQueue", "unit", "negative", "dspqueue_close");
-
-/**
- * Test: Call dspqueue_close with an invalid (fabricated) queue handle
- * Expected: Segfault is caught and test fails gracefully
- * Type: negative
- */
-TEST(DspQueueClose, InvalidQueueHandleFails)
-{
-    /* Create an invalid queue handle (non-NULL but invalid pointer) */
-    dspqueue_t invalid_queue = (dspqueue_t)0xDEADBEEF;
-    int ret = -1;
-
-    /* Wrap the call that might segfault */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_close(invalid_queue);
-        REPORT_ERROR_CODE(ret);
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_close with invalid queue handle caused segfault");
-
-    /* If we reach here without segfault, the function should have returned an error */
-    TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                  "dspqueue_close with invalid queue handle must fail or segfault");
-}
-TEST_CASE_TAGS(DspQueueClose, InvalidQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, NullQueuePointerFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_close"));
 
 /* ========================================================================= */
 /* Section 3: Resource Cleanup Verification                                 */
@@ -602,8 +474,8 @@ TEST(DspQueueClose, MemoryProperlyDeallocated)
 
     /* Note: Actual memory leak detection requires external tools like valgrind */
 }
-TEST_CASE_TAGS(DspQueueClose, MemoryProperlyDeallocated, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, MemoryProperlyDeallocated,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close multiple queues and verify all resources cleaned up
@@ -633,8 +505,8 @@ TEST(DspQueueClose, MultipleQueuesResourceCleanup)
     REPORT_ERROR_CODE(ret);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
 }
-TEST_CASE_TAGS(DspQueueClose, MultipleQueuesResourceCleanup, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, MultipleQueuesResourceCleanup,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /* ========================================================================= */
 /* Section 4: Edge Cases and Boundary Conditions                            */
@@ -656,8 +528,8 @@ TEST(DspQueueClose, CloseUnusedQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for unused queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseUnusedQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseUnusedQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close the first queue created in the process
@@ -674,8 +546,8 @@ TEST(DspQueueClose, CloseFirstQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for first queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseFirstQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseFirstQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close queue after creating and closing many others
@@ -703,8 +575,8 @@ TEST(DspQueueClose, CloseAfterManyOperationsSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed after many create/close cycles");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseAfterManyOperationsSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseAfterManyOperationsSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close queue with minimum valid size (page boundary)
@@ -721,8 +593,8 @@ TEST(DspQueueClose, CloseMinimumSizeQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for minimum size queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseMinimumSizeQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseMinimumSizeQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /**
  * Test: Close queue created with default domain (-1)
@@ -745,8 +617,8 @@ TEST(DspQueueClose, CloseDefaultDomainQueueSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "dspqueue_close should succeed for default domain queue");
 }
-TEST_CASE_TAGS(DspQueueClose, CloseDefaultDomainQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, CloseDefaultDomainQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /* ========================================================================= */
 /* Section 5: Thread Safety Tests                                           */
@@ -812,75 +684,8 @@ TEST(DspQueueClose, ConcurrentClosesDifferentQueuesSucceed)
                                         "Each concurrent close should succeed");
     }
 }
-TEST_CASE_TAGS(DspQueueClose, ConcurrentClosesDifferentQueuesSucceed, "DspQueue", "unit",
-               "positive", "dspqueue_close");
-
-/* -------------------------------------------------------------------------
- * Thread argument for CloseUnblocksBlockedReader
- * ------------------------------------------------------------------------- */
-struct blocked_reader_arg {
-    dspqueue_t queue;
-    int result; /* return value of dspqueue_read */
-};
-
-static void *blocked_reader_thread(void *arg)
-{
-    struct blocked_reader_arg *a = arg;
-    uint32_t flags = 0, num_buffers = 0, message_length = 0;
-    uint8_t message[64];
-
-    /*
-     * Block indefinitely waiting for a packet that will never arrive.
-     * dspqueue_close() on the main thread is expected to unblock this
-     * call and return a non-success error code.
-     */
-    a->result = dspqueue_read(a->queue, &flags, 0, &num_buffers, NULL, sizeof(message),
-                              &message_length, message, DSPQUEUE_TIMEOUT_NONE);
-    return NULL;
-}
-
-/**
- * Test: Close a queue while another thread is blocked in dspqueue_read
- * Expected: dspqueue_close unblocks the reader, which returns a non-success
- *           error code (AEE_EINTERRUPTED or similar), and close itself
- *           returns AEE_SUCCESS.
- * Type: thread safety
- *
- * This is the real concurrent-close scenario that matters: one thread owns
- * the queue and calls close, while another thread is legitimately blocked
- * waiting for data. The close must wake the blocked thread safely.
- */
-TEST(DspQueueClose, CloseUnblocksBlockedReader)
-{
-    dspqueue_t queue = create_default_queue_or_fail();
-    struct blocked_reader_arg reader_arg = { queue, 0 };
-    pthread_t reader_thread;
-    int ret;
-
-    /* Start a thread that blocks forever waiting for a packet */
-    ret = pthread_create(&reader_thread, NULL, blocked_reader_thread, &reader_arg);
-    TEST_ASSERT_EQUAL_MESSAGE(0, ret, "Reader thread creation should succeed");
-
-    /* Give the reader thread time to enter its blocking wait */
-    struct timespec wait = { 0, 50 * 1000000 }; /* 50 ms */
-    nanosleep(&wait, NULL);
-
-    /* Close the queue from the main thread — must unblock the reader */
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_close should succeed even while a reader is blocked");
-
-    /* Wait for the reader thread to finish */
-    pthread_join(reader_thread, NULL);
-
-    /* The reader must have been unblocked with a non-success code */
-    TEST_ASSERT_NOT_EQUAL_MESSAGE(
-        AEE_SUCCESS, reader_arg.result,
-        "Blocked dspqueue_read must return an error after the queue is closed");
-}
-TEST_CASE_TAGS(DspQueueClose, CloseUnblocksBlockedReader, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, ConcurrentClosesDifferentQueuesSucceed,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
 
 /* ========================================================================= */
 /* Section 6: Error Condition Tests                                         */
@@ -902,37 +707,8 @@ TEST(DspQueueClose, OperationsAfterCloseFail)
     REPORT_ERROR_CODE(ret);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
 }
-TEST_CASE_TAGS(DspQueueClose, OperationsAfterCloseFail, "DspQueue", "unit", "negative",
-               "dspqueue_close");
-
-/**
- * Test: Close queue with custom callback context
- * Expected: Returns AEE_SUCCESS, context not accessed after close
- * Type: error condition
- */
-TEST(DspQueueClose, CloseWithCustomContextSucceeds)
-{
-    dspqueue_t queue = NULL;
-    struct test_callback_context custom_ctx = { 0 };
-    pthread_mutex_init(&custom_ctx.mutex, NULL);
-
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback,
-                              test_error_callback, &custom_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    TEST_ASSERT_NOT_NULL(queue);
-
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_close should succeed with custom context");
-
-    pthread_mutex_destroy(&custom_ctx.mutex);
-}
-TEST_CASE_TAGS(DspQueueClose, CloseWithCustomContextSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_close");
+TEST_CASE_METADATA(DspQueueClose, OperationsAfterCloseFail,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_close"));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -951,9 +727,7 @@ TEST_GROUP_RUNNER(DspQueueClose)
     RUN_TEST_CASE(DspQueueClose, CloseMediumQueueSucceeds);
     RUN_TEST_CASE(DspQueueClose, CloseLargeQueueSucceeds);
     RUN_TEST_CASE(DspQueueClose, CloseAsymmetricQueueSucceeds);
-    // RUN_TEST_CASE(DspQueueClose, CloseQueueWithPacketCallbackSucceeds); // race condition
     RUN_TEST_CASE(DspQueueClose, CloseQueueWithErrorCallbackSucceeds);
-    // RUN_TEST_CASE(DspQueueClose, CloseQueueWithBothCallbacksSucceeds); // race condition
     RUN_TEST_CASE(DspQueueClose, CloseMultipleQueuesSucceeds);
     RUN_TEST_CASE(DspQueueClose, CloseQueuesReverseOrderSucceeds);
     RUN_TEST_CASE(DspQueueClose, CloseImmediatelyAfterCreateSucceeds);
@@ -962,8 +736,6 @@ TEST_GROUP_RUNNER(DspQueueClose)
 
     /* Section 2: Negative Tests */
     RUN_TEST_CASE(DspQueueClose, NullQueuePointerFails);
-    // RUN_TEST_CASE(DspQueueClose, DoubleCloseFails);
-    // RUN_TEST_CASE(DspQueueClose, InvalidQueueHandleFails);
 
     /* Section 3: Resource Cleanup */
     RUN_TEST_CASE(DspQueueClose, MemoryProperlyDeallocated);
@@ -978,10 +750,7 @@ TEST_GROUP_RUNNER(DspQueueClose)
 
     /* Section 5: Thread Safety */
     RUN_TEST_CASE(DspQueueClose, ConcurrentClosesDifferentQueuesSucceed);
-    // RUN_TEST_CASE(DspQueueClose, CloseUnblocksBlockedReader); // crashes
 
     /* Section 6: Error Conditions */
     RUN_TEST_CASE(DspQueueClose, OperationsAfterCloseFail);
-    // RUN_TEST_CASE(DspQueueClose, CloseWithCustomContextSucceeds); // race condition with
-    // callbacks
 }

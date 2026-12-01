@@ -14,10 +14,11 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <stdio.h>
 #include <time.h>
@@ -40,7 +41,7 @@
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -65,15 +66,18 @@ TEST_SETUP(DspQueueGetStat)
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
@@ -83,7 +87,7 @@ TEST_TEAR_DOWN(DspQueueGetStat)
 
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -103,7 +107,7 @@ static dspqueue_t create_test_queue(void)
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
     }
 
@@ -119,7 +123,7 @@ static void close_test_queue(dspqueue_t queue)
     int ret = dspqueue_close(queue);
     REPORT_ERROR_CODE(ret);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_close failed: 0x%x\n", ret);
     }
     /* Small delay for cleanup */
     struct timespec ts = { 0, 50000000 }; /* 50ms */
@@ -149,8 +153,8 @@ TEST(DspQueueGetStat, GetWriteQueuePacketsSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetWriteQueuePacketsSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetWriteQueuePacketsSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get WRITE_QUEUE_BYTES stat
@@ -171,8 +175,8 @@ TEST(DspQueueGetStat, GetWriteQueueBytesSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetWriteQueueBytesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetWriteQueueBytesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get READ_QUEUE_PACKETS stat
@@ -193,8 +197,8 @@ TEST(DspQueueGetStat, GetReadQueuePacketsSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetReadQueuePacketsSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetReadQueuePacketsSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get READ_QUEUE_BYTES stat
@@ -215,8 +219,8 @@ TEST(DspQueueGetStat, GetReadQueueBytesSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetReadQueueBytesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetReadQueueBytesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get EARLY_WAKEUP_WAIT_TIME stat
@@ -237,8 +241,8 @@ TEST(DspQueueGetStat, GetEarlyWakeupWaitTimeSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetEarlyWakeupWaitTimeSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetEarlyWakeupWaitTimeSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get EARLY_WAKEUP_MISSES stat
@@ -259,8 +263,8 @@ TEST(DspQueueGetStat, GetEarlyWakeupMissesSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetEarlyWakeupMissesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetEarlyWakeupMissesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get all stat types sequentially
@@ -300,8 +304,8 @@ TEST(DspQueueGetStat, GetAllStatTypesSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetAllStatTypesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetAllStatTypesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get same stat multiple times
@@ -332,93 +336,12 @@ TEST(DspQueueGetStat, GetSameStatMultipleTimesSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetSameStatMultipleTimesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetSameStatMultipleTimesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
 /* ========================================================================= */
-
-/**
- * Test: Get stat with NULL queue handle
- * Expected: Returns AEE_EBADPARM or segfaults
- * Type: negative
- */
-TEST(DspQueueGetStat, GetStatWithNullQueueFails)
-{
-    uint64_t stat = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_get_stat(NULL, DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, &stat);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_get_stat with NULL queue must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_get_stat with NULL queue caused segfault - missing NULL check");
-}
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithNullQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_get_stat");
-
-/**
- * Test: Get stat with NULL stat output pointer
- * Expected: Returns AEE_EBADPARM or segfaults
- * Type: negative
- */
-TEST(DspQueueGetStat, GetStatWithNullStatPointerFails)
-{
-    dspqueue_t queue = create_test_queue();
-    int ret = AEE_SUCCESS;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_get_stat(queue, DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, NULL);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_get_stat with NULL stat pointer must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_get_stat with NULL stat pointer caused segfault - missing NULL check");
-
-    /*
-     * Cleanup unconditionally: the NULL-pointer call is expected to fail
-     * and leave the queue live.  Close it here so that a longjmp from the
-     * segfault handler or a 0x0 return cannot skip cleanup.
-     */
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithNullStatPointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_get_stat");
-
-/**
- * Test: Get stat with invalid queue handle (fabricated pointer)
- * Expected: Returns error or segfaults
- * Type: negative
- */
-TEST(DspQueueGetStat, GetStatWithInvalidQueueHandleFails)
-{
-    dspqueue_t invalid_queue = (dspqueue_t)0xDEADBEEF;
-    uint64_t stat = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_get_stat(invalid_queue, DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, &stat);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_get_stat with invalid queue handle must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_get_stat with invalid queue handle caused segfault");
-}
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithInvalidQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_get_stat");
 
 /**
  * Test: Get stat with invalid stat type
@@ -439,8 +362,8 @@ TEST(DspQueueGetStat, GetStatWithInvalidStatTypeFails)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithInvalidStatTypeFails, "DspQueue", "unit", "negative",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetStatWithInvalidStatTypeFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_get_stat"));
 
 /**
  * Test: Get stat with negative stat type
@@ -461,8 +384,8 @@ TEST(DspQueueGetStat, GetStatWithNegativeStatTypeFails)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithNegativeStatTypeFails, "DspQueue", "unit", "negative",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetStatWithNegativeStatTypeFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_get_stat"));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -488,44 +411,8 @@ TEST(DspQueueGetStat, GetStatImmediatelyAfterCreateSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetStatImmediatelyAfterCreateSucceeds, "DspQueue", "unit",
-               "positive", "dspqueue_get_stat");
-
-/**
- * Test: Get stat after queue is closed
- * Expected: Returns error
- * Type: edge case
- */
-TEST(DspQueueGetStat, GetStatAfterCloseQueueFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint64_t stat = 0;
-    int ret;
-
-    /* Close the queue */
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-
-    /* Try to get stat after close — queue memory is freed, may segfault */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_get_stat(queue, DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, &stat);
-        REPORT_ERROR_CODE(ret);
-
-        /*
-         * If the implementation returned 0x0 instead of failing, the test
-         * must still be marked as a failure.  The assertion is placed inside
-         * the segfault block so the segfault handler can catch it if needed;
-         * no live queue exists at this point so there is nothing to clean up.
-         */
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Get stat after close must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_get_stat after close caused segfault - queue memory freed");
-}
-TEST_CASE_TAGS(DspQueueGetStat, GetStatAfterCloseQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetStatImmediatelyAfterCreateSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get stat with stat type at boundary (0)
@@ -546,8 +433,8 @@ TEST(DspQueueGetStat, GetStatWithZeroStatType)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithZeroStatType, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetStatWithZeroStatType,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /**
  * Test: Get stat with maximum valid stat type
@@ -567,35 +454,8 @@ TEST(DspQueueGetStat, GetStatWithMaximumValidStatType)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithMaximumValidStatType, "DspQueue", "unit", "positive",
-               "dspqueue_get_stat");
-
-/**
- * Test: Get stat with stat type just beyond maximum
- * Expected: Returns AEE_EBADPARM
- * Type: edge case
- */
-TEST(DspQueueGetStat, GetStatWithStatTypeBeyondMaximumFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint64_t stat = 0;
-
-    /* Try stat type 6 (one beyond EARLY_WAKEUP_MISSES) */
-    int ret = dspqueue_get_stat(queue, 6, &stat);
-    REPORT_ERROR_CODE(ret);
-
-    /*
-     * Cleanup BEFORE assertion: close the queue unconditionally so that a
-     * longjmp from the assertion below cannot skip cleanup.
-     */
-    close_test_queue(queue);
-
-    TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                  "Get stat with stat type beyond maximum must fail");
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-}
-TEST_CASE_TAGS(DspQueueGetStat, GetStatWithStatTypeBeyondMaximumFails, "DspQueue", "unit",
-               "negative", "dspqueue_get_stat");
+TEST_CASE_METADATA(DspQueueGetStat, GetStatWithMaximumValidStatType,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -614,16 +474,11 @@ TEST_GROUP_RUNNER(DspQueueGetStat)
     RUN_TEST_CASE(DspQueueGetStat, GetSameStatMultipleTimesSucceeds);
 
     /* Section 2: Negative Tests */
-    // RUN_TEST_CASE(DspQueueGetStat, GetStatWithNullQueueFails);
-    // RUN_TEST_CASE(DspQueueGetStat, GetStatWithNullStatPointerFails);
-    // RUN_TEST_CASE(DspQueueGetStat, GetStatWithInvalidQueueHandleFails);
     RUN_TEST_CASE(DspQueueGetStat, GetStatWithInvalidStatTypeFails);
     RUN_TEST_CASE(DspQueueGetStat, GetStatWithNegativeStatTypeFails);
 
     /* Section 3: Edge Cases */
     RUN_TEST_CASE(DspQueueGetStat, GetStatImmediatelyAfterCreateSucceeds);
-    // RUN_TEST_CASE(DspQueueGetStat, GetStatAfterCloseQueueFails);
     RUN_TEST_CASE(DspQueueGetStat, GetStatWithZeroStatType);
     RUN_TEST_CASE(DspQueueGetStat, GetStatWithMaximumValidStatType);
-    // RUN_TEST_CASE(DspQueueGetStat, GetStatWithStatTypeBeyondMaximumFails);
 }

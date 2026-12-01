@@ -17,10 +17,11 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -44,7 +45,7 @@
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -69,15 +70,18 @@ TEST_SETUP(DspQueueWrite)
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
@@ -87,7 +91,7 @@ TEST_TEAR_DOWN(DspQueueWrite)
 
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -107,7 +111,7 @@ static dspqueue_t create_test_queue(void)
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
     }
 
@@ -123,7 +127,7 @@ static void close_test_queue(dspqueue_t queue)
     int ret = dspqueue_close(queue);
     REPORT_ERROR_CODE(ret);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_close failed: 0x%x\n", ret);
     }
     /* Small delay for cleanup */
     struct timespec ts = { 0, 50000000 }; /* 50ms */
@@ -152,8 +156,8 @@ TEST(DspQueueWrite, WriteNoBlockSmallMessageSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteNoBlockSmallMessageSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteNoBlockSmallMessageSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with blocking call and timeout
@@ -172,8 +176,8 @@ TEST(DspQueueWrite, WriteBlockingWithTimeoutSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteBlockingWithTimeoutSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteBlockingWithTimeoutSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with DSPQUEUE_TIMEOUT_NONE (infinite timeout)
@@ -193,8 +197,8 @@ TEST(DspQueueWrite, WriteWithInfiniteTimeoutSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithInfiniteTimeoutSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithInfiniteTimeoutSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write zero-length message
@@ -213,8 +217,8 @@ TEST(DspQueueWrite, WriteZeroLengthMessageSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteZeroLengthMessageSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteZeroLengthMessageSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with MESSAGE flag explicitly set
@@ -235,8 +239,8 @@ TEST(DspQueueWrite, WriteWithMessageFlagSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithMessageFlagSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithMessageFlagSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write multiple messages sequentially
@@ -257,37 +261,12 @@ TEST(DspQueueWrite, WriteMultipleMessagesSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteMultipleMessagesSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteMultipleMessagesSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
 /* ========================================================================= */
-
-/**
- * Test: Write with NULL queue handle
- * Expected: Returns error or segfaults (caught by handler)
- * Type: negative
- */
-TEST(DspQueueWrite, WriteWithNullQueueFails)
-{
-    uint32_t msg = 0x12345678;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_write_noblock(NULL, 0, 0, NULL, 4, (uint8_t *)&msg);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_write_noblock with NULL queue must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_write_noblock with NULL queue caused segfault - missing NULL check");
-}
-TEST_CASE_TAGS(DspQueueWrite, WriteWithNullQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
 
 /**
  * Test: Write with NULL message buffer but non-zero length
@@ -314,8 +293,8 @@ TEST(DspQueueWrite, WriteWithNullMessageBufferFails)
     /* Cleanup unconditionally — queue is still live if the call didn't segfault */
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithNullMessageBufferFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithNullMessageBufferFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
 
 /**
  * Test: Write with invalid queue handle (fabricated pointer)
@@ -339,8 +318,8 @@ TEST(DspQueueWrite, WriteWithInvalidQueueHandleFails)
     TEST_UTILS_EXPECT_SEGFAULT_END(
         "dspqueue_write_noblock with invalid queue handle caused segfault");
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithInvalidQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithInvalidQueueHandleFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
 
 /**
  * Test: Write with NULL buffer references but non-zero count
@@ -367,8 +346,8 @@ TEST(DspQueueWrite, WriteWithNullBufferReferencesButNonZeroCountFails)
     /* Cleanup unconditionally — queue is still live if the call didn't segfault */
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithNullBufferReferencesButNonZeroCountFails, "DspQueue", "unit",
-               "negative", "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithNullBufferReferencesButNonZeroCountFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
 
 /**
  * Test: Write with excessive message size
@@ -391,8 +370,8 @@ TEST(DspQueueWrite, WriteWithExcessiveMessageSizeFails)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithExcessiveMessageSizeFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithExcessiveMessageSizeFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
 
 /**
  * Test: Write with invalid flags
@@ -417,33 +396,8 @@ TEST(DspQueueWrite, WriteWithInvalidFlagsFails)
     TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Write with invalid flags must fail");
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithInvalidFlagsFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
-
-/**
- * Test: Blocking write with negative timeout
- * Expected: Returns AEE_EBADPARM
- * Type: negative
- */
-TEST(DspQueueWrite, WriteWithNegativeTimeoutFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg = 0x12345678;
-
-    int ret = dspqueue_write(queue, 0, 0, NULL, 4, (uint8_t *)&msg, -1);
-    REPORT_ERROR_CODE(ret);
-
-    /*
-     * Cleanup BEFORE assertion: close the queue unconditionally so that a
-     * longjmp from the assertion below cannot skip cleanup.
-     */
-    close_test_queue(queue);
-
-    TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Write with negative timeout must fail");
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-}
-TEST_CASE_TAGS(DspQueueWrite, WriteWithNegativeTimeoutFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithInvalidFlagsFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -473,8 +427,8 @@ TEST(DspQueueWrite, WriteMaximumMessageSizeSucceeds)
     free(large_msg);
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteMaximumMessageSizeSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteMaximumMessageSizeSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with timeout of zero (should return immediately)
@@ -507,98 +461,8 @@ TEST(DspQueueWrite, WriteWithZeroTimeoutReturnsImmediately)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithZeroTimeoutReturnsImmediately, "DspQueue", "unit",
-               "positive", "dspqueue_write");
-
-/**
- * Test: Write after queue is closed
- * Expected: Returns error
- * Type: edge case
- *
- * Strategy: use dspqueue_get_stat(DSPQUEUE_STAT_WRITE_QUEUE_PACKETS) as the
- * oracle, on the same queue, before the close.
- *
- * Background on queue directions:
- *   dspqueue_write / dspqueue_write_noblock  --> req_queue  (CPU -> DSP)
- *   dspqueue_read  / dspqueue_read_noblock   <-- resp_queue (DSP -> CPU)
- * These are two separate ring-buffers; a CPU-side write cannot be read back
- * by a CPU-side read.  The only CPU-visible way to confirm a packet is
- * sitting in the req_queue is via DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, which
- * counts packets written but not yet consumed by the DSP.
- *
- * Steps:
- *   1. Create a queue.
- *   2. Confirm WRITE_QUEUE_PACKETS == 0 (queue is empty).
- *   3. Write one packet; confirm WRITE_QUEUE_PACKETS == 1.
- *      This proves the stat correctly tracks writes on a live queue.
- *   4. Close the queue.
- *   5. Attempt a second write on the now-closed (freed) queue.
- *      A correct implementation must return a non-zero error.
- *      A buggy implementation silently returns 0 (the failure we are
- *      catching).
- */
-TEST(DspQueueWrite, WriteAfterCloseQueueFails)
-{
-    /* --- Step 1: create queue ------------------------------------------- */
-    dspqueue_t queue = create_test_queue();
-    int ret;
-
-    /* --- Step 2: confirm queue starts empty ----------------------------- */
-    uint64_t packets_before = 0xFFFFFFFFFFFFFFFFULL;
-    ret = dspqueue_get_stat(queue, DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, &packets_before);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "get_stat before write must succeed");
-    TEST_ASSERT_EQUAL_MESSAGE(0, packets_before,
-                              "WRITE_QUEUE_PACKETS must be 0 on a freshly created queue");
-
-    /* --- Step 3: write one packet and confirm the stat increments ------- */
-    const uint32_t SENTINEL = 0xABCD1234;
-    ret = dspqueue_write_noblock(queue, 0, 0, NULL, sizeof(SENTINEL), (const uint8_t *)&SENTINEL);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "Pre-close write must succeed (queue is healthy)");
-
-    uint64_t packets_after_write = 0;
-    ret = dspqueue_get_stat(queue, DSPQUEUE_STAT_WRITE_QUEUE_PACKETS, &packets_after_write);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "get_stat after write must succeed");
-    TEST_ASSERT_EQUAL_MESSAGE(1, packets_after_write,
-                              "WRITE_QUEUE_PACKETS must be 1 after one write");
-
-    /* --- Step 4: close the queue ---------------------------------------- */
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_close must succeed");
-
-    /* --- Step 5: attempt write-after-close ------------------------------ */
-    /*
-     * The queue struct and its shared memory have been freed by dspqueue_close.
-     * A correct implementation must return a non-zero error code.
-     * A buggy implementation silently returns 0 because it writes into the
-     * freed (but still mapped) memory without any closed-state guard.
-     *
-     * The call may also segfault if the allocator has poisoned the freed
-     * region; the segfault handler catches that case and the test still
-     * passes (a segfault is also a non-zero outcome).
-     */
-    int write_after_close_ret = AEE_SUCCESS;
-    const uint32_t SENTINEL_AFTER = 0xDEADBEEF;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        write_after_close_ret = dspqueue_write_noblock(queue, 0, 0, NULL, sizeof(SENTINEL_AFTER),
-                                                       (const uint8_t *)&SENTINEL_AFTER);
-        REPORT_ERROR_CODE(write_after_close_ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(
-            AEE_SUCCESS, write_after_close_ret,
-            "dspqueue_write_noblock after close must return a non-zero error code");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_write_noblock after close caused segfault - queue memory freed");
-}
-TEST_CASE_TAGS(DspQueueWrite, WriteAfterCloseQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithZeroTimeoutReturnsImmediately,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with both MESSAGE and BUFFERS flags
@@ -620,8 +484,8 @@ TEST(DspQueueWrite, WriteWithBothMessageAndBuffersFlagsSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithBothMessageAndBuffersFlagsSucceeds, "DspQueue", "unit",
-               "positive", "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithBothMessageAndBuffersFlagsSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with 1-byte message
@@ -640,8 +504,8 @@ TEST(DspQueueWrite, WriteOneByteMessageSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteOneByteMessageSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteOneByteMessageSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /* ========================================================================= */
 /* Section 4: Buffer Reference Validation                                   */
@@ -668,8 +532,8 @@ TEST(DspQueueWrite, WriteWithBufferArrayButZeroCountSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithBufferArrayButZeroCountSucceeds, "DspQueue", "unit",
-               "positive", "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithBufferArrayButZeroCountSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
 
 /**
  * Test: Write with excessive buffer count
@@ -693,8 +557,8 @@ TEST(DspQueueWrite, WriteWithExcessiveBufferCountFails)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueWrite, WriteWithExcessiveBufferCountFails, "DspQueue", "unit", "negative",
-               "dspqueue_write");
+TEST_CASE_METADATA(DspQueueWrite, WriteWithExcessiveBufferCountFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -711,18 +575,15 @@ TEST_GROUP_RUNNER(DspQueueWrite)
     RUN_TEST_CASE(DspQueueWrite, WriteMultipleMessagesSucceeds);
 
     /* Section 2: Negative Tests */
-    // RUN_TEST_CASE(DspQueueWrite, WriteWithNullQueueFails);
     RUN_TEST_CASE(DspQueueWrite, WriteWithNullMessageBufferFails);
     RUN_TEST_CASE(DspQueueWrite, WriteWithInvalidQueueHandleFails);
     RUN_TEST_CASE(DspQueueWrite, WriteWithNullBufferReferencesButNonZeroCountFails);
     RUN_TEST_CASE(DspQueueWrite, WriteWithExcessiveMessageSizeFails);
     RUN_TEST_CASE(DspQueueWrite, WriteWithInvalidFlagsFails);
-    // RUN_TEST_CASE(DspQueueWrite, WriteWithNegativeTimeoutFails);
 
     /* Section 3: Edge Cases */
     RUN_TEST_CASE(DspQueueWrite, WriteMaximumMessageSizeSucceeds);
     RUN_TEST_CASE(DspQueueWrite, WriteWithZeroTimeoutReturnsImmediately);
-    // RUN_TEST_CASE(DspQueueWrite, WriteAfterCloseQueueFails);
     RUN_TEST_CASE(DspQueueWrite, WriteWithBothMessageAndBuffersFlagsSucceeds);
     RUN_TEST_CASE(DspQueueWrite, WriteOneByteMessageSucceeds);
 

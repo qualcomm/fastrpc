@@ -17,10 +17,11 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -44,7 +45,7 @@
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -69,16 +70,18 @@ TEST_SETUP(DspQueuePeek)
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret;
-    ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
@@ -88,7 +91,7 @@ TEST_TEAR_DOWN(DspQueuePeek)
 
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -111,7 +114,7 @@ static dspqueue_t create_test_queue(void)
                           NULL, NULL, &queue);
     REPORT_ERROR_CODE(ret);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
     }
     TEST_ASSERT_NOT_NULL(queue);
@@ -122,10 +125,10 @@ static dspqueue_t create_test_queue(void)
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_export must succeed");
     }
 
-    ret = fastrpc_test_dspqueue_start(g_fastrpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_fastrpc_handle, dsp_queue_id);
     if (ret != AEE_SUCCESS) {
         dspqueue_close(queue);
-        printf("[helper] dspqueue_start failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_start failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_start must succeed");
     }
 
@@ -140,14 +143,14 @@ static void close_test_queue(dspqueue_t queue)
     uint64_t process_time = 0;
     int ret;
 
-    ret = fastrpc_test_dspqueue_stop(g_fastrpc_handle, &process_time);
+    ret = fastrpc_base_test_dspqueue_stop(g_fastrpc_handle, &process_time);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_stop failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_stop failed: 0x%x\n", ret);
     }
 
     ret = dspqueue_close(queue);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_close failed: 0x%x\n", ret);
     }
     /* Small delay for cleanup */
     struct timespec ts = { 0, 50000000 }; /* 50ms */
@@ -160,19 +163,7 @@ static void close_test_queue(dspqueue_t queue)
 static int write_test_message(dspqueue_t queue, uint32_t value)
 {
     (void)queue;
-    return fastrpc_test_dspqueue_write_resp(g_fastrpc_handle, (const unsigned char *)&value,
-                                            sizeof(value));
-}
-
-/**
- * @brief Helper to write a test message with flags via the DSP (into resp_queue)
- */
-static int write_test_message_with_flags(dspqueue_t queue, uint32_t flags, uint32_t value)
-{
-    (void)queue;
-    (void)flags;
-    /* flags are set by the DSP-side dspqueue_write; pass the payload only */
-    return fastrpc_test_dspqueue_write_resp(g_fastrpc_handle, (const unsigned char *)&value,
+    return fastrpc_base_test_dspqueue_write_resp(g_fastrpc_handle, (const unsigned char *)&value,
                                             sizeof(value));
 }
 
@@ -182,7 +173,7 @@ static int write_test_message_with_flags(dspqueue_t queue, uint32_t flags, uint3
 static int write_zero_length_message(dspqueue_t queue)
 {
     (void)queue;
-    return fastrpc_test_dspqueue_write_resp(g_fastrpc_handle, NULL, 0);
+    return fastrpc_base_test_dspqueue_write_resp(g_fastrpc_handle, NULL, 0);
 }
 
 /* ========================================================================= */
@@ -208,8 +199,8 @@ TEST(DspQueuePeek, PeekNoBlockFromEmptyQueueReturnsWouldBlock)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekNoBlockFromEmptyQueueReturnsWouldBlock, "DspQueue", "unit",
-               "negative", "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekNoBlockFromEmptyQueueReturnsWouldBlock,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
 
 /**
  * Test: Peek at empty queue with timeout
@@ -242,8 +233,8 @@ TEST(DspQueuePeek, PeekWithTimeoutFromEmptyQueueExpires)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekWithTimeoutFromEmptyQueueExpires, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekWithTimeoutFromEmptyQueueExpires,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
 
 /**
  * Test: Peek at queue with message
@@ -268,8 +259,8 @@ TEST(DspQueuePeek, PeekNoBlockWithMessageSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekNoBlockWithMessageSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekNoBlockWithMessageSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek with blocking call and timeout
@@ -294,8 +285,8 @@ TEST(DspQueuePeek, PeekBlockingWithTimeoutSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekBlockingWithTimeoutSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekBlockingWithTimeoutSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek zero-length message
@@ -320,8 +311,8 @@ TEST(DspQueuePeek, PeekZeroLengthMessageSucceeds)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekZeroLengthMessageSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekZeroLengthMessageSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek does not consume message
@@ -351,36 +342,8 @@ TEST(DspQueuePeek, PeekDoesNotConsumeMessage)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekDoesNotConsumeMessage, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
-
-/**
- * Test: Peek with MESSAGE flag
- * Expected: Returns AEE_SUCCESS and flags contain MESSAGE
- * Type: positive
- */
-TEST(DspQueuePeek, PeekMessageWithMessageFlagSucceeds)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-
-    /* Write a message with MESSAGE flag */
-    int write_ret = write_test_message_with_flags(queue, DSPQUEUE_PACKET_FLAG_MESSAGE, 0x55667788);
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, write_ret);
-
-    int ret = dspqueue_peek_noblock(queue, &flags, NULL, &msg_len);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "Peek should succeed");
-    TEST_ASSERT_EQUAL_MESSAGE(4, msg_len, "Message length should be 4 bytes");
-    TEST_ASSERT_EQUAL_MESSAGE(DSPQUEUE_PACKET_FLAG_MESSAGE, flags,
-                              "Flags should contain MESSAGE flag");
-
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueuePeek, PeekMessageWithMessageFlagSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekDoesNotConsumeMessage,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek multiple messages sequentially
@@ -413,69 +376,12 @@ TEST(DspQueuePeek, PeekMultipleMessagesSequentially)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekMultipleMessagesSequentially, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekMultipleMessagesSequentially,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
 /* ========================================================================= */
-
-/**
- * Test: Peek with NULL queue handle
- * Expected: Returns error or segfaults (caught by handler)
- * Type: negative
- */
-TEST(DspQueuePeek, PeekWithNullQueueFails)
-{
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(NULL, &flags, NULL, &msg_len);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Peek with NULL queue must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_peek_noblock with NULL queue caused segfault - missing NULL check");
-}
-TEST_CASE_TAGS(DspQueuePeek, PeekWithNullQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
-
-/**
- * Test: Peek with NULL message length pointer
- * Expected: Returns AEE_EBADPARM
- * Type: negative
- */
-TEST(DspQueuePeek, PeekWithNullMessageLengthPointerFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t flags = 0;
-    int ret = AEE_SUCCESS;
-
-    /* Write a message first */
-    write_test_message(queue, 0x12345678);
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(queue, &flags, NULL, NULL);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "Peek with NULL message length pointer must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_peek_noblock with NULL message length pointer caused segfault");
-
-    /* Cleanup unconditionally — queue is still live if the call didn't segfault */
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueuePeek, PeekWithNullMessageLengthPointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
 
 /**
  * Test: Peek with NULL flags pointer
@@ -507,33 +413,8 @@ TEST(DspQueuePeek, PeekWithNullFlagsPointer)
     /* Cleanup unconditionally — queue is still live if the call didn't segfault */
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekWithNullFlagsPointer, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
-
-/**
- * Test: Peek with invalid queue handle (fabricated pointer)
- * Expected: Returns error or segfaults
- * Type: negative
- */
-TEST(DspQueuePeek, PeekWithInvalidQueueHandleFails)
-{
-    dspqueue_t invalid_queue = (dspqueue_t)0xDEADBEEF;
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(invalid_queue, &flags, NULL, &msg_len);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Peek with invalid queue handle must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_peek_noblock with invalid queue handle caused segfault");
-}
-TEST_CASE_TAGS(DspQueuePeek, PeekWithInvalidQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekWithNullFlagsPointer,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -572,43 +453,8 @@ TEST(DspQueuePeek, PeekWithZeroTimeoutReturnsImmediately)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekWithZeroTimeoutReturnsImmediately, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
-
-/**
- * Test: Peek after queue is closed
- * Expected: Returns error
- * Type: edge case
- */
-TEST(DspQueuePeek, PeekAfterCloseQueueFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-
-    /* stop+close properly so the DSP-side queue is released first;
-     * dspqueue_close alone returns AEE_EBADPARM while still imported */
-    close_test_queue(queue);
-
-    /* Try to peek after close — queue memory is freed, may segfault */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(queue, &flags, NULL, &msg_len);
-        REPORT_ERROR_CODE(ret);
-
-        /*
-         * If the implementation returned 0x0 instead of failing, mark the
-         * test as failed.  No live queue exists at this point so there is
-         * nothing to clean up.
-         */
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Peek after close must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_peek_noblock after close caused segfault - queue memory freed");
-}
-TEST_CASE_TAGS(DspQueuePeek, PeekAfterCloseQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekWithZeroTimeoutReturnsImmediately,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek with num_buffers pointer
@@ -637,8 +483,8 @@ TEST(DspQueuePeek, PeekWithNumBuffersPointer)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekWithNumBuffersPointer, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekWithNumBuffersPointer,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek with NULL num_buffers pointer
@@ -664,8 +510,8 @@ TEST(DspQueuePeek, PeekWithNullNumBuffersPointer)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekWithNullNumBuffersPointer, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekWithNullNumBuffersPointer,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek large message
@@ -685,7 +531,7 @@ TEST(DspQueuePeek, PeekLargeMessageSucceeds)
     memset(large_msg, 0xAB, large_msg_size);
 
     /* Write large message via DSP into resp_queue */
-    int write_ret = fastrpc_test_dspqueue_write_resp(
+    int write_ret = fastrpc_base_test_dspqueue_write_resp(
         g_fastrpc_handle, (const unsigned char *)large_msg, (int)large_msg_size);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, write_ret);
 
@@ -698,8 +544,8 @@ TEST(DspQueuePeek, PeekLargeMessageSucceeds)
     free(large_msg);
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekLargeMessageSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekLargeMessageSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek then read returns same message
@@ -737,8 +583,8 @@ TEST(DspQueuePeek, PeekThenReadReturnsSameMessage)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekThenReadReturnsSameMessage, "DspQueue", "unit", "positive",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekThenReadReturnsSameMessage,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
 
 /**
  * Test: Peek with very short timeout
@@ -759,8 +605,8 @@ TEST(DspQueuePeek, PeekWithVeryShortTimeoutExpires)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueuePeek, PeekWithVeryShortTimeoutExpires, "DspQueue", "unit", "negative",
-               "dspqueue_peek");
+TEST_CASE_METADATA(DspQueuePeek, PeekWithVeryShortTimeoutExpires,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -777,18 +623,13 @@ TEST_GROUP_RUNNER(DspQueuePeek)
     RUN_TEST_CASE(DspQueuePeek, PeekBlockingWithTimeoutSucceeds);
     RUN_TEST_CASE(DspQueuePeek, PeekZeroLengthMessageSucceeds);
     RUN_TEST_CASE(DspQueuePeek, PeekDoesNotConsumeMessage);
-    // RUN_TEST_CASE(DspQueuePeek, PeekMessageWithMessageFlagSucceeds);
     RUN_TEST_CASE(DspQueuePeek, PeekMultipleMessagesSequentially);
 
     /* Section 2: Negative Tests */
-    // RUN_TEST_CASE(DspQueuePeek, PeekWithNullQueueFails);
-    // RUN_TEST_CASE(DspQueuePeek, PeekWithNullMessageLengthPointerFails);
     RUN_TEST_CASE(DspQueuePeek, PeekWithNullFlagsPointer);
-    // RUN_TEST_CASE(DspQueuePeek, PeekWithInvalidQueueHandleFails);
 
     /* Section 3: Edge Cases */
     RUN_TEST_CASE(DspQueuePeek, PeekWithZeroTimeoutReturnsImmediately);
-    // RUN_TEST_CASE(DspQueuePeek, PeekAfterCloseQueueFails);
     RUN_TEST_CASE(DspQueuePeek, PeekWithNumBuffersPointer);
     RUN_TEST_CASE(DspQueuePeek, PeekWithNullNumBuffersPointer);
     RUN_TEST_CASE(DspQueuePeek, PeekLargeMessageSucceeds);
