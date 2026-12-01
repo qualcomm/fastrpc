@@ -373,92 +373,64 @@ typedef struct {
     bool        offload_capable;
     bool        modules_ok, fastrpc_lib_ok, signed_pd, unsigned_pd;
     bool        fw_build_found;
-    bool        shell_build_found;
-    bool        build_id_match;
-    bool        shell_is_unsigned;
-    bool        unsigned_shell_match;
-    bool        signed_shell_match;
-    char        unsigned_shell_build_id[256];
-    char        signed_shell_build_id[256];
+    bool        build_verified;
+    bool        build_mismatch;
+    strv_t      fw_images;
     char        fw_build_id[256];
-    char        shell_build_id[256];
 
 } dsp_t;
 
-static bool scan_shell_dir_for_build_id(
-    dsp_t* d,
-    const char* dsp_dir
-)
+typedef enum { PAIR_UNKNOWN, PAIR_MATCH, PAIR_MISMATCH } pair_t;
+
+static pair_t shell_crm_check(dsp_t* d, const char* shell_path)
 {
-    d->shell_build_found = false;
-    d->unsigned_shell_match = false;
-    d->signed_shell_match   = false;
+    char sh[256];
+    if (!d->fw_build_found ||
+        !extract_crm_build_id(shell_path, sh, sizeof(sh)))
+        return PAIR_UNKNOWN;
 
-    d->unsigned_shell_build_id[0] = '\0';
-    d->signed_shell_build_id[0]   = '\0';
+    return strcmp(normalize_build_id(d->fw_build_id),
+                  normalize_build_id(sh)) == 0 ? PAIR_MATCH : PAIR_MISMATCH;
+}
 
-    if (!is_dir(dsp_dir))
-        return false;
-
+static void check_shell_dir(dsp_t* d, const char* dsp_dir)
+{
     DIR* dir = opendir(dsp_dir);
     if (!dir)
-        return false;
+        return;
 
-    const char* fw_id = normalize_build_id(d->fw_build_id);
     struct dirent* de;
-
     while ((de = readdir(dir)) != NULL) {
 
-        bool is_unsigned =
-            fnmatch(pd_shell_unsigned[0], de->d_name, 0) == 0;
-        bool is_signed =
-            fnmatch(pd_shell_any[0], de->d_name, 0) == 0;
-
-        if (!is_unsigned && !is_signed)
+        if (fnmatch(pd_shell_any[0], de->d_name, 0) != 0)
             continue;
 
         char shell_path[PATH_MAX];
         if (!join2(shell_path, sizeof(shell_path), dsp_dir, de->d_name))
             continue;
 
-        char tmp[256];
-        if (!extract_crm_build_id(shell_path, tmp, sizeof(tmp)))
+        if (!path_exists(shell_path))
             continue;
 
-        const char* sh_id = normalize_build_id(tmp);
+        pair_t crm = shell_crm_check(d, shell_path);
 
-        if (fw_id && sh_id && strcmp(fw_id, sh_id) == 0) {
-            d->shell_build_found = true;
-
-            if (is_unsigned) {
-                d->unsigned_shell_match = true;
-                strncpy(d->unsigned_shell_build_id, sh_id,
-                        sizeof(d->unsigned_shell_build_id) - 1);
-            } else {
-                d->signed_shell_match = true;
-                strncpy(d->signed_shell_build_id, sh_id,
-                        sizeof(d->signed_shell_build_id) - 1);
-            }
-
-            closedir(dir);
-            return true;
-        }
+        if (crm == PAIR_MATCH)
+            d->build_verified = true;
+        else if (crm == PAIR_MISMATCH)
+            d->build_mismatch = true;
     }
 
     closedir(dir);
-    return false;
 }
 
-#ifdef ANDROID
-static bool find_android_fw_build_id(
-    const dsp_t* d,
-    char* out,
-    size_t out_sz
-)
+static void collect_fw_images(dsp_t* d, const char* fw_path)
 {
+#ifdef ANDROID
+    (void)fw_path;
+
     DIR* dir = opendir(FW_BASE_PATH);
     if (!dir)
-        return false;
+        return;
 
     char dsp_lc[16];
     snprintf(dsp_lc, sizeof(dsp_lc), "%s", d->name);
@@ -477,24 +449,28 @@ static bool find_android_fw_build_id(
         if (fnmatch(pat, de->d_name, FNM_CASEFOLD) != 0)
             continue;
 
-        char fw_path[PATH_MAX];
-        if (!join2(fw_path, sizeof(fw_path),
-                   FW_BASE_PATH, de->d_name))
+        char path[PATH_MAX];
+        if (!join2(path, sizeof(path), FW_BASE_PATH, de->d_name))
             continue;
 
-        if (!path_exists(fw_path))
-            continue;
-
-        if (extract_crm_build_id(fw_path, out, out_sz)) {
-            closedir(dir);
-            return true;
-        }
+        if (path_exists(path))
+            vec_push(&d->fw_images, path);
     }
 
     closedir(dir);
+#else
+    vec_push(&d->fw_images, fw_path);
+#endif
+}
+
+static bool find_fw_build_id(const dsp_t* d, char* out, size_t out_sz)
+{
+    for (size_t i = 0; i < d->fw_images.n; i++)
+        if (extract_crm_build_id(d->fw_images.v[i], out, out_sz))
+            return true;
+
     return false;
 }
-#endif
 
 static void scan_yaml_shell_availability(dsp_t* d)
 {
@@ -555,11 +531,10 @@ static void scan_android_shell_availability(dsp_t *d)
 }
 #endif
 
-static bool find_shell_build_id(dsp_t* d, const char* unused)
+static void verify_shell_builds(dsp_t* d)
 {
-
-    if (!d->fw_build_found)
-        return false;
+    d->build_verified = false;
+    d->build_mismatch = false;
 
     char dsp_lc[16];
     snprintf(dsp_lc, sizeof(dsp_lc), "%s", d->name);
@@ -574,32 +549,13 @@ static bool find_shell_build_id(dsp_t* d, const char* unused)
 #else
     char dsp_base[PATH_MAX];
     if (!get_yaml_dsp_base(dsp_base, sizeof(dsp_base)))
-        return false;
+        return;
 
     if (!join2(dsp_dir, sizeof(dsp_dir), dsp_base, dsp_lc))
-        return false;
+        return;
 #endif
 
-    if (!scan_shell_dir_for_build_id(d, dsp_dir))
-        return false;
-
-    if (d->unsigned_shell_match) {
-        d->shell_is_unsigned = true;
-        strncpy(d->shell_build_id,
-                d->unsigned_shell_build_id,
-                sizeof(d->shell_build_id) - 1);
-        return true;
-    }
-
-    if (d->signed_shell_match) {
-        d->shell_is_unsigned = false;
-        strncpy(d->shell_build_id,
-                d->signed_shell_build_id,
-                sizeof(d->shell_build_id) - 1);
-        return true;
-    }
-
-    return false;
+    check_shell_dir(d, dsp_dir);
 }
 
 static void dsp_init_defaults(dsp_t dsps[DSP_COUNT]) {
@@ -811,14 +767,12 @@ static const char* offload_block_reason(const dsp_t* d)
     if (!d->fastrpc_lib_ok)
         return "Missing FastRPC user-space libs";
 
-    if (!d->fw_build_found)
-        return "Missing firmware build ID";
-
-    if (!d->shell_build_found)
-        return "Missing shell build ID";
-
-    if (!d->build_id_match)
+    if (d->build_mismatch)
         return "Firmware/Shell build mismatch";
+
+    if (!d->build_verified)
+        return d->fw_build_found ? "Missing shell build ID" :
+                                   "Missing firmware build ID";
 
     if (!dsp_devnode_ok(d))
         return "Missing FastRPC device node";
@@ -831,6 +785,7 @@ static bool firmware_present_for(dsp_t* d)
     d->fw_present = false;
     d->fw_build_found = false;
     d->fw_build_id[0] = '\0';
+    vec_free(&d->fw_images);
     char fw_path[PATH_MAX];
     if (!get_remoteproc_firmware_path(d->rproc, fw_path, sizeof(fw_path))) {
         return false;
@@ -840,22 +795,10 @@ static bool firmware_present_for(dsp_t* d)
         return false;
     }
 
-#ifdef ANDROID
+    collect_fw_images(d, fw_path);
 
-    if (find_android_fw_build_id(d,
-            d->fw_build_id,
-            sizeof(d->fw_build_id))) {
-        d->fw_build_found = true;
-    } else {
-        d->fw_build_found = false;
-    }
-#else
-    if (extract_crm_build_id(fw_path,
-            d->fw_build_id,
-            sizeof(d->fw_build_id))) {
-        d->fw_build_found = true;
-    }
-#endif
+    d->fw_build_found = find_fw_build_id(d, d->fw_build_id,
+                                         sizeof(d->fw_build_id));
 
     d->fw_present = true;
     return true;
@@ -1186,18 +1129,13 @@ int main(int argc, char** argv) {
         scan_yaml_shell_availability(d);
 #endif
 
-        if (d->fw_build_found && find_shell_build_id(d, NULL)) {
+        verify_shell_builds(d);
 
-            const char* fw_id = normalize_build_id(d->fw_build_id);
-            const char* sh_id = normalize_build_id(d->shell_build_id);
+        bool build_ok = d->build_verified && !d->build_mismatch;
 
-            d->build_id_match =
-                fw_id && sh_id && strcmp(fw_id, sh_id) == 0;
-
-            if (d->build_id_match && matched_build_id[0] == '\0') {
-                strncpy(matched_build_id, fw_id,
-                        sizeof(matched_build_id) - 1);
-            }
+        if (build_ok && matched_build_id[0] == '\0') {
+            snprintf(matched_build_id, sizeof(matched_build_id), "%s",
+                     normalize_build_id(d->fw_build_id));
         }
 
         d->fastrpc_lib_ok = true;
@@ -1218,12 +1156,6 @@ int main(int argc, char** argv) {
                     d->fastrpc_lib_ok = true;
                 }
             }
-        }
-
-        bool build_ok = false;
-
-        if (d->fw_build_found && d->shell_build_found) {
-            build_ok = d->build_id_match;
         }
 
         d->offload_capable =
@@ -1289,6 +1221,6 @@ int main(int argc, char** argv) {
 #endif
 
     vec_free(&usr_lib_dirs);
-    for (int i=0;i<DSP_COUNT;i++) { vec_free(&dsps[i].cli_paths); vec_free(&dsps[i].search); }
+    for (int i=0;i<DSP_COUNT;i++) { vec_free(&dsps[i].cli_paths); vec_free(&dsps[i].search); vec_free(&dsps[i].fw_images); }
     return 0;
 }
