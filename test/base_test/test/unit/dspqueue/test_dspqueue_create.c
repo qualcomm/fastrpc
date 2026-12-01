@@ -16,12 +16,12 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
-#include <pthread.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -48,19 +48,6 @@
 /* Helper structures and variables                                           */
 /* ------------------------------------------------------------------------- */
 
-/** Callback context for testing */
-struct test_callback_context {
-    int packet_callback_count;
-    int error_callback_count;
-    dspqueue_t last_queue;
-    AEEResult last_error;
-    pthread_mutex_t mutex;
-    volatile int closing; /* Flag to indicate queue is being closed */
-};
-
-/** Global callback context */
-static struct test_callback_context g_callback_ctx;
-
 /**
  * DSP session handle — opened in TEST_SETUP to spawn the DSP PD.
  *
@@ -69,7 +56,7 @@ static struct test_callback_context g_callback_ctx;
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -88,38 +75,30 @@ TEST_GROUP(DspQueueCreate);
 
 TEST_SETUP(DspQueueCreate)
 {
-    /* Initialize callback context */
-    g_callback_ctx.packet_callback_count = 0;
-    g_callback_ctx.error_callback_count = 0;
-    g_callback_ctx.last_queue = NULL;
-    g_callback_ctx.last_error = AEE_SUCCESS;
-    g_callback_ctx.closing = 0;
-    pthread_mutex_init(&g_callback_ctx.mutex, NULL);
-
     /*
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
 TEST_TEAR_DOWN(DspQueueCreate)
 {
-    /* Cleanup callback context */
-    pthread_mutex_destroy(&g_callback_ctx.mutex);
-
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -127,44 +106,6 @@ TEST_TEAR_DOWN(DspQueueCreate)
 /* ------------------------------------------------------------------------- */
 /* Helper functions                                                           */
 /* ------------------------------------------------------------------------- */
-
-/**
- * @brief Test packet callback function
- */
-static void test_packet_callback(dspqueue_t queue, AEEResult error, void *context)
-{
-    struct test_callback_context *ctx = (struct test_callback_context *)context;
-    if (ctx && !ctx->closing) {
-        /* Use trylock to avoid blocking if mutex is being destroyed */
-        if (pthread_mutex_trylock(&ctx->mutex) == 0) {
-            if (!ctx->closing) {
-                ctx->packet_callback_count++;
-                ctx->last_queue = queue;
-                ctx->last_error = error;
-            }
-            pthread_mutex_unlock(&ctx->mutex);
-        }
-    }
-}
-
-/**
- * @brief Test error callback function
- */
-static void test_error_callback(dspqueue_t queue, AEEResult error, void *context)
-{
-    struct test_callback_context *ctx = (struct test_callback_context *)context;
-    if (ctx && !ctx->closing) {
-        /* Use trylock to avoid blocking if mutex is being destroyed */
-        if (pthread_mutex_trylock(&ctx->mutex) == 0) {
-            if (!ctx->closing) {
-                ctx->error_callback_count++;
-                ctx->last_queue = queue;
-                ctx->last_error = error;
-            }
-            pthread_mutex_unlock(&ctx->mutex);
-        }
-    }
-}
 
 /**
  * @brief Helper to create a queue with default parameters
@@ -183,7 +124,7 @@ __attribute__((unused)) static dspqueue_t create_default_queue_or_fail(void)
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
     }
 
@@ -199,56 +140,12 @@ static void close_queue_or_fail(dspqueue_t queue)
     int ret = dspqueue_close(queue);
     REPORT_ERROR_CODE(ret);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_close failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("dspqueue_close should succeed");
     }
     /* Small delay to allow cleanup to complete */
     struct timespec ts = { 0, 50000000 }; /* 50ms */
     nanosleep(&ts, NULL);
-}
-
-/**
- * @brief Helper to close a queue with callbacks and wait for threads to terminate
- */
-static void close_queue_with_callbacks_or_fail(dspqueue_t queue)
-{
-    struct test_callback_context *ctx = &g_callback_ctx;
-    ctx->closing = 1;
-    int ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
-        TEST_FAIL_MESSAGE("dspqueue_close should succeed");
-    }
-
-    /* Wait for callback threads to fully terminate */
-    struct timespec ts = { 0, 150000000 }; /* 150ms */
-    nanosleep(&ts, NULL);
-
-    /* Reset closing flag for next test */
-    ctx->closing = 0;
-}
-
-/**
- * @brief Helper to close a queue with custom callback context
- */
-static void close_queue_with_custom_callbacks_or_fail(dspqueue_t queue,
-                                                      struct test_callback_context *ctx)
-{
-    ctx->closing = 1;
-    int ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
-        TEST_FAIL_MESSAGE("dspqueue_close should succeed");
-    }
-
-    /* Wait for callback threads to fully terminate */
-    struct timespec ts = { 0, 150000000 }; /* 150ms */
-    nanosleep(&ts, NULL);
-
-    /* Reset closing flag */
-    ctx->closing = 0;
 }
 
 /* ========================================================================= */
@@ -271,8 +168,8 @@ TEST(DspQueueCreate, ValidDefaultParametersSucceeds)
                                  "queue handle should be valid (not NULL) after successful create");
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, ValidDefaultParametersSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, ValidDefaultParametersSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with explicit small queue sizes (4KB each)
@@ -290,8 +187,8 @@ TEST(DspQueueCreate, SmallQueueSizesSucceed)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, SmallQueueSizesSucceed, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, SmallQueueSizesSucceed,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with medium queue sizes (64KB each)
@@ -309,8 +206,8 @@ TEST(DspQueueCreate, MediumQueueSizesSucceed)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, MediumQueueSizesSucceed, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, MediumQueueSizesSucceed,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with large queue sizes (1MB each)
@@ -328,8 +225,8 @@ TEST(DspQueueCreate, LargeQueueSizesSucceed)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, LargeQueueSizesSucceed, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, LargeQueueSizesSucceed,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with asymmetric queue sizes (small req, large resp)
@@ -347,89 +244,8 @@ TEST(DspQueueCreate, AsymmetricQueueSizesSucceed)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, AsymmetricQueueSizesSucceed, "DspQueue", "unit", "positive",
-               "dspqueue_create");
-
-/**
- * Test: Create queue with packet callback function
- * Expected: Returns AEE_SUCCESS, callback thread created
- * Type: positive
- */
-TEST(DspQueueCreate, WithPacketCallbackSucceeds)
-{
-    dspqueue_t queue = NULL;
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback, NULL,
-                              &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_create should succeed with packet callback");
-    TEST_ASSERT_NOT_NULL(queue);
-    close_queue_with_callbacks_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueCreate, WithPacketCallbackSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
-
-/**
- * Test: Create queue with error callback function
- * Expected: Returns AEE_SUCCESS
- * Type: positive
- */
-TEST(DspQueueCreate, WithErrorCallbackSucceeds)
-{
-    dspqueue_t queue = NULL;
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, NULL, test_error_callback,
-                              &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_create should succeed with error callback");
-    TEST_ASSERT_NOT_NULL(queue);
-    close_queue_with_callbacks_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueCreate, WithErrorCallbackSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
-
-/**
- * Test: Create queue with both packet and error callbacks
- * Expected: Returns AEE_SUCCESS, both callbacks functional
- * Type: positive
- */
-TEST(DspQueueCreate, WithBothCallbacksSucceeds)
-{
-    dspqueue_t queue = NULL;
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback,
-                              test_error_callback, &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_create should succeed with both callbacks");
-    TEST_ASSERT_NOT_NULL(queue);
-    close_queue_with_callbacks_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueCreate, WithBothCallbacksSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
-
-/**
- * Test: Create queue with custom callback context pointer
- * Expected: Returns AEE_SUCCESS, context passed to callbacks
- * Type: positive
- */
-TEST(DspQueueCreate, WithCallbackContextSucceeds)
-{
-    dspqueue_t queue = NULL;
-    struct test_callback_context custom_ctx = { 0 };
-    pthread_mutex_init(&custom_ctx.mutex, NULL);
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback,
-                              test_error_callback, &custom_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_create should succeed with custom callback context");
-    TEST_ASSERT_NOT_NULL(queue);
-    close_queue_with_custom_callbacks_or_fail(queue, &custom_ctx);
-    struct timespec ts = { 0, 50000000 };
-    nanosleep(&ts, NULL);
-    pthread_mutex_destroy(&custom_ctx.mutex);
-}
-TEST_CASE_TAGS(DspQueueCreate, WithCallbackContextSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, AsymmetricQueueSizesSucceed,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create multiple independent queues simultaneously
@@ -458,8 +274,8 @@ TEST(DspQueueCreate, MultipleQueuesSucceed)
         }
     }
 }
-TEST_CASE_TAGS(DspQueueCreate, MultipleQueuesSucceed, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, MultipleQueuesSucceed,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with domain -1 (use default/current domain)
@@ -476,8 +292,8 @@ TEST(DspQueueCreate, DefaultDomainSucceeds)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, DefaultDomainSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, DefaultDomainSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue on CDSP domain explicitly
@@ -494,8 +310,8 @@ TEST(DspQueueCreate, CdspDomainSucceeds)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, CdspDomainSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, CdspDomainSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -515,8 +331,8 @@ TEST(DspQueueCreate, NullQueuePointerFails)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(
         AEE_EBADPARM, ret, "dspqueue_create with NULL queue pointer should return AEE_EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueCreate, NullQueuePointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, NullQueuePointerFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
 
 /**
  * Test: Call dspqueue_create with invalid domain ID (out of range)
@@ -534,8 +350,8 @@ TEST(DspQueueCreate, InvalidDomainIdFails)
         (ret == AEE_EBADPARM) || (ret == AEE_EUNSUPPORTED),
         "dspqueue_create with invalid domain should return AEE_EBADPARM or AEE_EUNSUPPORTED");
 }
-TEST_CASE_TAGS(DspQueueCreate, InvalidDomainIdFails, "DspQueue", "unit", "negative",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, InvalidDomainIdFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
 
 /**
  * Test: Call dspqueue_create with non-zero flags (currently unsupported)
@@ -552,8 +368,8 @@ TEST(DspQueueCreate, NonZeroFlagsFails)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(
         AEE_EBADPARM, ret, "dspqueue_create with non-zero flags should return AEE_EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueCreate, NonZeroFlagsFails, "DspQueue", "unit", "negative",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, NonZeroFlagsFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
 
 /**
  * Test: Call dspqueue_create with req_queue_size exceeding maximum
@@ -572,8 +388,8 @@ TEST(DspQueueCreate, ExcessiveReqQueueSizeFails)
         AEE_EBADPARM, ret,
         "dspqueue_create with excessive req_queue_size should return AEE_EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueCreate, ExcessiveReqQueueSizeFails, "DspQueue", "unit", "negative",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, ExcessiveReqQueueSizeFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
 
 /**
  * Test: Call dspqueue_create with resp_queue_size exceeding maximum
@@ -592,8 +408,8 @@ TEST(DspQueueCreate, ExcessiveRespQueueSizeFails)
         AEE_EBADPARM, ret,
         "dspqueue_create with excessive resp_queue_size should return AEE_EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueCreate, ExcessiveRespQueueSizeFails, "DspQueue", "unit", "negative",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, ExcessiveRespQueueSizeFails,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -615,8 +431,8 @@ TEST(DspQueueCreate, MaximumQueueSizeSucceeds)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, MaximumQueueSizeSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, MaximumQueueSizeSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with queue size at page boundary (4KB)
@@ -634,8 +450,8 @@ TEST(DspQueueCreate, PageBoundaryQueueSizeSucceeds)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, PageBoundaryQueueSizeSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, PageBoundaryQueueSizeSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with unaligned queue size (4097 bytes)
@@ -653,8 +469,8 @@ TEST(DspQueueCreate, UnalignedQueueSizeSucceeds)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, UnalignedQueueSizeSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, UnalignedQueueSizeSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with zero req_queue_size (use default)
@@ -672,8 +488,8 @@ TEST(DspQueueCreate, ZeroReqSizeUsesDefault)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, ZeroReqSizeUsesDefault, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, ZeroReqSizeUsesDefault,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with zero resp_queue_size (use default)
@@ -692,8 +508,8 @@ TEST(DspQueueCreate, ZeroRespSizeUsesDefault)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, ZeroRespSizeUsesDefault, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, ZeroRespSizeUsesDefault,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /**
  * Test: Create queue with both sizes zero (use defaults)
@@ -710,8 +526,8 @@ TEST(DspQueueCreate, BothSizesZeroUsesDefaults)
     TEST_ASSERT_NOT_NULL(queue);
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueCreate, BothSizesZeroUsesDefaults, "DspQueue", "unit", "positive",
-               "dspqueue_create");
+TEST_CASE_METADATA(DspQueueCreate, BothSizesZeroUsesDefaults,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -730,11 +546,6 @@ TEST_GROUP_RUNNER(DspQueueCreate)
     RUN_TEST_CASE(DspQueueCreate, MediumQueueSizesSucceed);
     RUN_TEST_CASE(DspQueueCreate, LargeQueueSizesSucceed);
     RUN_TEST_CASE(DspQueueCreate, AsymmetricQueueSizesSucceed);
-    /* Callback tests disabled due to race conditions in cleanup */
-    // RUN_TEST_CASE(DspQueueCreate, WithPacketCallbackSucceeds);
-    // RUN_TEST_CASE(DspQueueCreate, WithErrorCallbackSucceeds);
-    // RUN_TEST_CASE(DspQueueCreate, WithBothCallbacksSucceeds);
-    // RUN_TEST_CASE(DspQueueCreate, WithCallbackContextSucceeds);
     RUN_TEST_CASE(DspQueueCreate, MultipleQueuesSucceed);
     RUN_TEST_CASE(DspQueueCreate, DefaultDomainSucceeds);
     RUN_TEST_CASE(DspQueueCreate, CdspDomainSucceeds);

@@ -16,10 +16,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+void run_unit_suite_tests(void);
 void run_e2e_suite_tests(void);
 
 static void run_all_tests(void)
 {
+    run_unit_suite_tests();
     run_e2e_suite_tests();
 }
 

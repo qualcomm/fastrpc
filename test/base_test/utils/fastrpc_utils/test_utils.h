@@ -24,6 +24,12 @@ extern "C" {
 #define SKEL_SEARCH_PATH "/usr/lib/rfsa/adsp;/usr/share;/usr/local/share"
 #endif
 
+/* Sentinel for a remote_handle64 that is not open.  Matches the value used
+ * by the FastRPC library, whose internal header is not installed. */
+#ifndef INVALID_HANDLE
+#define INVALID_HANDLE ((remote_handle64)-1)
+#endif
+
 /* Buffer size for the generated FastRPC URI plus its domain suffix. */
 #define TEST_UTILS_DOMAIN_URI_BUFFER_SIZE 512U
 
