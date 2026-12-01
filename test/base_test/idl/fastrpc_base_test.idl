@@ -1,10 +1,11 @@
 #include "AEEStdDef.idl"
 #include "remote.idl"
 
-const string IDL_VERSION = "1.2.6";
+const string IDL_VERSION = "1.2.7";
 
 /**
- * fastrpc_base_test - DSP module used by the base-test calculator and HAP E2E suites.
+ * fastrpc_base_test - DSP module used by the base-test calculator and HAP E2E
+ * suites and by the dspqueue unit and feature suites.
  *
  * Handle open/close methods are inherited from remote_handle64.  The methods
  * below are the only additional operations exposed by this test interface.
@@ -18,4 +19,35 @@ interface fastrpc_base_test : remote_handle64 {
 
     /** Configure HAP FARF runtime logging and emit sample messages. */
     long hap_example_farf_runtime(in long runtime_logging_enable);
+
+    /**
+     * Import a CPU-created dspqueue into this handle's DSP context.
+     *
+     * The DSP echoes MSG_ECHO packets and squares MSG_BYTE_SQUARE buffers
+     * until dspqueue_stop() is called.
+     *
+     * @param dsp_queue_id ID returned by dspqueue_export() on the CPU.
+     * @return AEE_SUCCESS, or AEE_EITEMBUSY if a queue is already imported.
+     */
+    long dspqueue_start(in uint64 dsp_queue_id);
+
+    /**
+     * Close the imported dspqueue.
+     *
+     * @param process_time Bytes processed by MSG_BYTE_SQUARE packets, used
+     *                     as a processing-time proxy.
+     * @return AEE_SUCCESS, or AEE_EBADSTATE if no queue is imported.
+     */
+    long dspqueue_stop(rout uint64 process_time);
+
+    /**
+     * Write a message into the DSP-to-CPU direction of the imported queue.
+     *
+     * Lets unit tests make a packet available to dspqueue_peek/read on the
+     * CPU without a full echo round-trip.
+     *
+     * @param message Raw packet message payload.
+     * @return AEE_SUCCESS, or AEE_EBADSTATE if no queue is imported.
+     */
+    long dspqueue_write_resp(in sequence<octet> message);
 };
