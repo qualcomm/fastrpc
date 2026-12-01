@@ -14,8 +14,6 @@ install-sh
 ltmain.sh
 missing
 test-driver
-**/builddir
-**/build
 
 # build time artifacts
 Makefile
