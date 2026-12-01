@@ -204,6 +204,37 @@ Skipped: 0
 Result: PASS
 ```
 
+## Test suites
+
+`fastrpc-base-test` runs three categories, in this order:
+
+| Category | Directory | Suites |
+|---|---|---|
+| `unit` | `test/unit/` | `dspqueue`: 111 cases over the CPU-side `dspqueue_*` API (create, close, export, read, write, peek, get-stat). |
+| `feature` | `test/feature/` | `dspqueue`: 6 cases covering echo, data-processing, and buffer-management flows against the DSP skel. |
+| `e2e` | `test/e2e/` | Calculator and HAP example flows. |
+
+Each category is registered with `base_test_add_category()` in its
+`CMakeLists.txt`. Every direct child directory with an `all_tests.c` is a
+suite, and that file must define `run_<suite>_<category>_tests()`. Each
+dispatched test case needs `TEST_CASE_METADATA`, and per-test FastRPC setup
+belongs in `TEST_SETUP` (call `test_utils_setup_test()`).
+
+The dspqueue feature suite drives three IDL methods in
+`idl/fastrpc_base_test.idl`, implemented in
+`idl/impl/fastrpc_base_test_imp.c`:
+
+- `dspqueue_start(dsp_queue_id)`: imports the CPU-created queue on the DSP
+  and registers the echo and byte-square packet handler.
+- `dspqueue_write_resp(message)`: writes a message from the DSP back to the
+  CPU.
+- `dspqueue_stop(process_time)`: closes the DSP-side queue and returns the
+  number of bytes processed by byte-square packets.
+
+Unit cases are tagged `unit`, and feature cases are tagged `feature`. Both
+are also tagged `DspQueue` and `positive` or `negative`, so you can select
+them with `--any-tags` or `--all-tags`.
+
 ## CLI reference
 
 ```text
@@ -236,6 +267,9 @@ Examples:
 # Run only the named case twice.
 ./test/base_test/builddir/bin/fastrpc-base-test \
   -d 3 -g CalculatorE2E -n SumAndMaximum -r 2
+
+# Run only the dspqueue feature cases.
+./test/base_test/builddir/bin/fastrpc-base-test -d 3 --all-tags DspQueue --all-tags feature
 
 # Inspect test metadata without opening a DSP session.
 ./test/base_test/builddir/bin/fastrpc-base-test --list-tests
