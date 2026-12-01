@@ -7,6 +7,8 @@
 #include "test_utils.h"
 
 #include <errno.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,4 +89,34 @@ int test_utils_setup_test(void)
     ret = test_utils_enable_unsigned_pd(g_test_config.domain_id);
     REPORT_ERROR_CODE(ret);
     return ret;
+}
+
+sigjmp_buf test_utils_segfault_jmp_buf;
+volatile sig_atomic_t test_utils_segfault_expected;
+
+static void test_utils_segfault_handler(int sig)
+{
+    if (test_utils_segfault_expected) {
+        /* Clear before jumping so a second fault while Unity unwinds takes
+         * the default action instead of jumping into a dead frame. */
+        test_utils_segfault_expected = 0;
+        siglongjmp(test_utils_segfault_jmp_buf, 1);
+    }
+
+    /* Unexpected fault: restore the default action and re-raise for a core. */
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+void test_utils_install_segfault_handler(void)
+{
+    struct sigaction sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = test_utils_segfault_handler;
+    sigemptyset(&sa.sa_mask);
+    /* SIGABRT covers glibc aborts such as "double free detected". */
+    (void)sigaction(SIGSEGV, &sa, NULL);
+    (void)sigaction(SIGABRT, &sa, NULL);
+    test_utils_segfault_expected = 0;
 }

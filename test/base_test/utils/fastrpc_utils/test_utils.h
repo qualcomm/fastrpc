@@ -9,6 +9,8 @@
 #include "test_config.h"
 #include "test_error.h"
 
+#include <setjmp.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -76,6 +78,33 @@ void test_utils_reset_accumulated_error_codes(void);
 /* Per-test setup helper: sets DSP_LIBRARY_PATH and optionally enables
  * unsigned PD. Returns the first setup error, or 0 on success. */
 int test_utils_setup_test(void);
+
+/* ---- Fault protection for negative tests ---- */
+
+extern sigjmp_buf test_utils_segfault_jmp_buf;
+extern volatile sig_atomic_t test_utils_segfault_expected;
+
+/* Call in TEST_SETUP of groups that use TEST_UTILS_EXPECT_SEGFAULT_*.
+ * Installs SIGSEGV and SIGABRT handlers; an unexpected signal still
+ * terminates the process with the default action. */
+void test_utils_install_segfault_handler(void);
+
+/* Wrap code that might fault; converts SIGSEGV/SIGABRT into TEST_FAIL_MESSAGE.
+ *   TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
+ *       ret = some_function(NULL);
+ *   TEST_UTILS_EXPECT_SEGFAULT_END("some_function with NULL faulted"); */
+#define TEST_UTILS_EXPECT_SEGFAULT_BEGIN()                                                         \
+    test_utils_segfault_expected = 1;                                                              \
+    if (sigsetjmp(test_utils_segfault_jmp_buf, 1) == 0) {
+
+#define TEST_UTILS_EXPECT_SEGFAULT_END(fail_msg)                                                   \
+    test_utils_segfault_expected = 0;                                                              \
+    }                                                                                              \
+    else                                                                                           \
+    {                                                                                              \
+        test_utils_segfault_expected = 0;                                                          \
+        TEST_FAIL_MESSAGE(fail_msg);                                                               \
+    }
 
 #ifdef __cplusplus
 }
