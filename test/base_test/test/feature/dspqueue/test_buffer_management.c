@@ -17,6 +17,7 @@
 #include "rpcmem.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <semaphore.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@
 #include <string.h>
 #include <time.h>
 
-/* Message types - must match fastrpc_test_imp.c */
+/* Message types - must match fastrpc_base_test_imp.c */
 #define MSG_BYTE_SQUARE 3
 #define MSG_BYTE_SQUARE_RESP 4
 
@@ -48,6 +49,8 @@ static void packet_cb(dspqueue_t queue, AEEResult error, void *context)
     struct dspqueue_buffer bufs[2];
     uint32_t num_bufs;
 
+    (void)error;
+
     while (1) {
         int ret = dspqueue_read_noblock(queue, &flags, 2, &num_bufs, bufs, sizeof(msg), &msg_len,
                                         (uint8_t *)msg);
@@ -70,6 +73,7 @@ static void packet_cb(dspqueue_t queue, AEEResult error, void *context)
 static void error_cb(dspqueue_t queue, AEEResult error, void *context)
 {
     struct buf_ctx *c = (struct buf_ctx *)context;
+    (void)queue;
     c->failed = 1;
     snprintf(c->err, sizeof(c->err), "error_cb: 0x%x", error);
     sem_post(&c->done_sem);
@@ -162,7 +166,7 @@ TEST(DspQueueBufferManagement, TakeAndReleaseReference)
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
     ret = dspqueue_export(queue, &dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    ret = fastrpc_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
     g_dspqueue_feature_state.dsp_started = 1;
 
@@ -181,7 +185,7 @@ TEST(DspQueueBufferManagement, TakeAndReleaseReference)
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(0x19, ((uint8_t *)out_buf)[0],
                                    "byte-square output should be 0x05^2 = 0x19");
 
-    fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
+    fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
     g_dspqueue_feature_state.dsp_started = 0;
     dspqueue_close(queue);
     sem_destroy(&c.done_sem);
@@ -193,8 +197,8 @@ TEST(DspQueueBufferManagement, TakeAndReleaseReference)
     rpcmem_free(in_buf);
     rpcmem_free(out_buf);
 }
-TEST_CASE_TAGS(DspQueueBufferManagement, TakeAndReleaseReference, "DspQueue", "feature", "positive",
-               "dspqueue_buffer_management");
+TEST_CASE_METADATA(DspQueueBufferManagement, TakeAndReleaseReference,
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_buffer_management"));
 
 /*
  * ReuseBufferMultipleTimes
@@ -240,7 +244,7 @@ TEST(DspQueueBufferManagement, ReuseBufferMultipleTimes)
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
     ret = dspqueue_export(queue, &dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    ret = fastrpc_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
     g_dspqueue_feature_state.dsp_started = 1;
 
@@ -260,7 +264,7 @@ TEST(DspQueueBufferManagement, ReuseBufferMultipleTimes)
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(0x09, ((uint8_t *)out_buf)[0],
                                    "byte-square output should be 0x03^2 = 0x09");
 
-    fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
+    fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
     g_dspqueue_feature_state.dsp_started = 0;
     ret = dspqueue_close(queue);
     (void)ret;
@@ -273,8 +277,8 @@ TEST(DspQueueBufferManagement, ReuseBufferMultipleTimes)
     rpcmem_free(in_buf);
     rpcmem_free(out_buf);
 }
-TEST_CASE_TAGS(DspQueueBufferManagement, ReuseBufferMultipleTimes, "DspQueue", "feature",
-               "positive", "dspqueue_buffer_management");
+TEST_CASE_METADATA(DspQueueBufferManagement, ReuseBufferMultipleTimes,
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_buffer_management"));
 
 /* ------------------------------------------------------------------ */
 
