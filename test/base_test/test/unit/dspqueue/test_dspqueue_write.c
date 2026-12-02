@@ -157,7 +157,8 @@ TEST(DspQueueWrite, WriteNoBlockSmallMessageSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteNoBlockSmallMessageSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with blocking call and timeout
@@ -177,7 +178,8 @@ TEST(DspQueueWrite, WriteBlockingWithTimeoutSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteBlockingWithTimeoutSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with DSPQUEUE_TIMEOUT_NONE (infinite timeout)
@@ -198,7 +200,8 @@ TEST(DspQueueWrite, WriteWithInfiniteTimeoutSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithInfiniteTimeoutSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write zero-length message
@@ -218,7 +221,8 @@ TEST(DspQueueWrite, WriteZeroLengthMessageSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteZeroLengthMessageSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with MESSAGE flag explicitly set
@@ -240,7 +244,8 @@ TEST(DspQueueWrite, WriteWithMessageFlagSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithMessageFlagSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write multiple messages sequentially
@@ -262,7 +267,8 @@ TEST(DspQueueWrite, WriteMultipleMessagesSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteMultipleMessagesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -294,7 +300,8 @@ TEST(DspQueueWrite, WriteWithNullMessageBufferFails)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithNullMessageBufferFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with invalid queue handle (fabricated pointer)
@@ -319,7 +326,8 @@ TEST(DspQueueWrite, WriteWithInvalidQueueHandleFails)
         "dspqueue_write_noblock with invalid queue handle caused segfault");
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithInvalidQueueHandleFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with NULL buffer references but non-zero count
@@ -347,7 +355,8 @@ TEST(DspQueueWrite, WriteWithNullBufferReferencesButNonZeroCountFails)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithNullBufferReferencesButNonZeroCountFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with excessive message size
@@ -371,7 +380,8 @@ TEST(DspQueueWrite, WriteWithExcessiveMessageSizeFails)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithExcessiveMessageSizeFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with invalid flags
@@ -397,7 +407,8 @@ TEST(DspQueueWrite, WriteWithInvalidFlagsFails)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithInvalidFlagsFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -428,7 +439,8 @@ TEST(DspQueueWrite, WriteMaximumMessageSizeSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteMaximumMessageSizeSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with timeout of zero (should return immediately)
@@ -462,7 +474,8 @@ TEST(DspQueueWrite, WriteWithZeroTimeoutReturnsImmediately)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithZeroTimeoutReturnsImmediately,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with both MESSAGE and BUFFERS flags
@@ -485,7 +498,8 @@ TEST(DspQueueWrite, WriteWithBothMessageAndBuffersFlagsSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithBothMessageAndBuffersFlagsSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with 1-byte message
@@ -505,7 +519,8 @@ TEST(DspQueueWrite, WriteOneByteMessageSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteOneByteMessageSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 4: Buffer Reference Validation                                   */
@@ -533,7 +548,8 @@ TEST(DspQueueWrite, WriteWithBufferArrayButZeroCountSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithBufferArrayButZeroCountSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Write with excessive buffer count
@@ -558,7 +574,8 @@ TEST(DspQueueWrite, WriteWithExcessiveBufferCountFails)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueWrite, WriteWithExcessiveBufferCountFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_write")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */

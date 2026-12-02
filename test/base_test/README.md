@@ -235,6 +235,10 @@ Unit cases are tagged `unit`, and feature cases are tagged `feature`. Both
 are also tagged `DspQueue` and `positive` or `negative`, so you can select
 them with `--any-tags` or `--all-tags`.
 
+DspQueue is only available on CDSP cores, so every dspqueue case also carries
+`TEST_METADATA_CORES(TEST_CORE_CDSP)`. On other domains (ADSP, SDSP, GDSP, ...)
+these cases are reported as `SKIP` with `Reason: test requires a CDSP core`.
+
 ### Restricting a test to a DSP core
 
 `TEST_CASE_METADATA` accepts `TEST_METADATA_CORES(...)` alongside
