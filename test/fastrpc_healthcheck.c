@@ -149,8 +149,36 @@ static bool dir_has_any(const char* dir, const char* const pats[], size_t np) {
     return hit;
 }
 
-static bool extract_crm_build_id(
+/* Build directory prefixes that debug strings leave in the images. */
+static const char* const build_id_tags[] = {
+    "CRMBuilds/", "CRMBuild/", "coral/workspaces/"
+};
+
+static const char* const version_tags[] = { "QC_IMAGE_VERSION_STRING=" };
+
+#define NTAGS(t) (sizeof(t) / sizeof((t)[0]))
+
+static char* find_tag(
+    const char* s,
+    const char* const tags[],
+    size_t ntags,
+    size_t* tag_len
+) {
+    for (size_t t = 0; t < ntags; t++) {
+        char* p = strstr(s, tags[t]);
+        if (p) {
+            *tag_len = strlen(tags[t]);
+            return p;
+        }
+    }
+
+    return NULL;
+}
+
+static bool extract_tagged_string(
     const char* file,
+    const char* const tags[],
+    size_t ntags,
     char* out,
     size_t out_sz
 ) {
@@ -172,13 +200,9 @@ static bool extract_crm_build_id(
                 acc[acc_len] = '\0';
                 acc_len = 0;
 
-                if (strstr(acc, "CRMBuilds/") || strstr(acc, "CRMBuild/")) {
-
-                    const char* p =
-                        strstr(acc, "CRMBuilds/") ?
-                        strstr(acc, "CRMBuilds/") :
-                        strstr(acc, "CRMBuild/");
-
+                size_t tag_len;
+                const char* p = find_tag(acc, tags, ntags, &tag_len);
+                if (p) {
                     strncpy(out, p, out_sz - 1);
                     out[out_sz - 1] = '\0';
                     fclose(f);
@@ -197,14 +221,10 @@ static const char* normalize_build_id(char* s)
     if (!s)
         return NULL;
 
-    char* p = strstr(s, "CRMBuilds/");
-    if (p) {
-        s = p + strlen("CRMBuilds/");
-    } else {
-        p = strstr(s, "CRMBuild/");
-        if (p)
-            s = p + strlen("CRMBuild/");
-    }
+    size_t tag_len;
+    char* p = find_tag(s, build_id_tags, NTAGS(build_id_tags), &tag_len);
+    if (p)
+        s = p + tag_len;
 
     char* slash = strchr(s, '/');
     if (slash)
@@ -377,16 +397,18 @@ typedef struct {
     bool        build_mismatch;
     strv_t      fw_images;
     char        fw_build_id[256];
+    char        fw_version[256];
 
 } dsp_t;
 
 typedef enum { PAIR_UNKNOWN, PAIR_MATCH, PAIR_MISMATCH } pair_t;
 
-static pair_t shell_crm_check(dsp_t* d, const char* shell_path)
+static pair_t shell_build_id_check(dsp_t* d, const char* shell_path)
 {
     char sh[256];
     if (!d->fw_build_found ||
-        !extract_crm_build_id(shell_path, sh, sizeof(sh)))
+        !extract_tagged_string(shell_path, build_id_tags, NTAGS(build_id_tags),
+                               sh, sizeof(sh)))
         return PAIR_UNKNOWN;
 
     return strcmp(normalize_build_id(d->fw_build_id),
@@ -412,11 +434,11 @@ static void check_shell_dir(dsp_t* d, const char* dsp_dir)
         if (!path_exists(shell_path))
             continue;
 
-        pair_t crm = shell_crm_check(d, shell_path);
+        pair_t r = shell_build_id_check(d, shell_path);
 
-        if (crm == PAIR_MATCH)
+        if (r == PAIR_MATCH)
             d->build_verified = true;
-        else if (crm == PAIR_MISMATCH)
+        else if (r == PAIR_MISMATCH)
             d->build_mismatch = true;
     }
 
@@ -463,10 +485,15 @@ static void collect_fw_images(dsp_t* d, const char* fw_path)
 #endif
 }
 
-static bool find_fw_build_id(const dsp_t* d, char* out, size_t out_sz)
-{
+static bool find_fw_string(
+    const dsp_t* d,
+    const char* const tags[],
+    size_t ntags,
+    char* out,
+    size_t out_sz
+) {
     for (size_t i = 0; i < d->fw_images.n; i++)
-        if (extract_crm_build_id(d->fw_images.v[i], out, out_sz))
+        if (extract_tagged_string(d->fw_images.v[i], tags, ntags, out, out_sz))
             return true;
 
     return false;
@@ -780,11 +807,21 @@ static const char* offload_block_reason(const dsp_t* d)
     return "-";
 }
 
+/* A Coral workspace UUID says nothing about the version, so show that. */
+static const char* fw_display_id(dsp_t* d)
+{
+    if (strstr(d->fw_build_id, "coral/workspaces/") && d->fw_version[0])
+        return d->fw_version;
+
+    return normalize_build_id(d->fw_build_id);
+}
+
 static bool firmware_present_for(dsp_t* d)
 {
     d->fw_present = false;
     d->fw_build_found = false;
     d->fw_build_id[0] = '\0';
+    d->fw_version[0] = '\0';
     vec_free(&d->fw_images);
     char fw_path[PATH_MAX];
     if (!get_remoteproc_firmware_path(d->rproc, fw_path, sizeof(fw_path))) {
@@ -797,8 +834,12 @@ static bool firmware_present_for(dsp_t* d)
 
     collect_fw_images(d, fw_path);
 
-    d->fw_build_found = find_fw_build_id(d, d->fw_build_id,
-                                         sizeof(d->fw_build_id));
+    d->fw_build_found = find_fw_string(d, build_id_tags, NTAGS(build_id_tags),
+                                       d->fw_build_id, sizeof(d->fw_build_id));
+    char ver[256];
+    if (find_fw_string(d, version_tags, NTAGS(version_tags), ver, sizeof(ver)))
+        snprintf(d->fw_version, sizeof(d->fw_version), "%s",
+                 ver + strlen(version_tags[0]));
 
     d->fw_present = true;
     return true;
@@ -1135,7 +1176,7 @@ int main(int argc, char** argv) {
 
         if (build_ok && matched_build_id[0] == '\0') {
             snprintf(matched_build_id, sizeof(matched_build_id), "%s",
-                     normalize_build_id(d->fw_build_id));
+                     fw_display_id(d));
         }
 
         d->fastrpc_lib_ok = true;
