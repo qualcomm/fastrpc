@@ -16,6 +16,7 @@ extern "C" {
 #include <stddef.h>
 
 #include "unity_fixture.h"
+#include "../fastrpc_utils/test_domain.h"
 
 #ifdef UnityTestRunner
 #undef UnityTestRunner
@@ -60,8 +61,11 @@ typedef struct unity_test_case_metadata {
     size_t tag_count;
     const int *domains;
     size_t domain_count;
+    const int *cores;
+    size_t core_count;
     unsigned has_tags : 1;
     unsigned has_domains : 1;
+    unsigned has_cores : 1;
     unsigned invalid : 1;
 } unity_test_case_metadata_t;
 
@@ -108,8 +112,10 @@ void unity_test_case_ignore(const char *printable_name, const char *group,
 
 /*
  * Option fragments for TEST_CASE_METADATA. Each supplied list must contain at
- * least one value. Tags are string literals and domains are numeric FastRPC
- * domain IDs. Omitting metadata or a domain option means all known domains.
+ * least one value. Tags are string literals, domains are numeric FastRPC
+ * domain IDs, and cores are test_dsp_core_t values (TEST_CORE_CDSP, ...).
+ * When both domains and cores are given, a domain must satisfy both. Omitting
+ * metadata or the domain and core options means all known domains.
  * These are C11 file-scope compound literals; do not use them for local or
  * dynamically constructed metadata. Omitting all option fragments is valid and
  * means no tags and all known domains.
@@ -124,6 +130,11 @@ void unity_test_case_ignore(const char *printable_name, const char *group,
     , .domains = (const int[]){ __VA_ARGS__ },                                       \
     .domain_count = sizeof((const int[]){ __VA_ARGS__ }) / sizeof(int),              \
     .has_domains = 1
+
+#define TEST_METADATA_CORES(...)                                                       \
+    , .cores = (const int[]){ __VA_ARGS__ },                                         \
+    .core_count = sizeof((const int[]){ __VA_ARGS__ }) / sizeof(int),                \
+    .has_cores = 1
 
 #define TEST_CASE_METADATA(metadata_group, metadata_name, ...)                         \
     static unity_test_case_metadata_t _utmd_entry_##metadata_group##_##metadata_name = \

@@ -21,6 +21,7 @@
 
 typedef struct {
     int domain_id;
+    test_dsp_core_t core;
     const char *domain_name;
     const char *uri_suffix;
     const char *remoteproc_names[2];
@@ -29,25 +30,25 @@ typedef struct {
 
 /* Keep all domain identity and discovery information in one table. */
 static const domain_probe_t domain_probes[] = {
-    { TEST_DOMAIN_ADSP_ID, ADSP_DOMAIN_NAME, ADSP_DOMAIN,
+    { TEST_DOMAIN_ADSP_ID, TEST_CORE_ADSP, ADSP_DOMAIN_NAME, ADSP_DOMAIN,
       { "adsp", NULL },
       { "/dev/fastrpc-adsp", "/dev/fastrpc-adsp-secure" } },
-    { TEST_DOMAIN_MDSP_ID, MDSP_DOMAIN_NAME, MDSP_DOMAIN,
+    { TEST_DOMAIN_MDSP_ID, TEST_CORE_MDSP, MDSP_DOMAIN_NAME, MDSP_DOMAIN,
       { "mdsp", NULL },
       { "/dev/fastrpc-mdsp", "/dev/fastrpc-mdsp-secure" } },
-    { TEST_DOMAIN_SDSP_ID, SDSP_DOMAIN_NAME, SDSP_DOMAIN,
+    { TEST_DOMAIN_SDSP_ID, TEST_CORE_SDSP, SDSP_DOMAIN_NAME, SDSP_DOMAIN,
       { "sdsp", "slpi" },
       { "/dev/fastrpc-sdsp", "/dev/fastrpc-sdsp-secure" } },
-    { TEST_DOMAIN_CDSP_ID, CDSP_DOMAIN_NAME, CDSP_DOMAIN,
+    { TEST_DOMAIN_CDSP_ID, TEST_CORE_CDSP, CDSP_DOMAIN_NAME, CDSP_DOMAIN,
       { "cdsp", NULL },
       { "/dev/fastrpc-cdsp", "/dev/fastrpc-cdsp-secure" } },
-    { TEST_DOMAIN_CDSP1_ID, CDSP1_DOMAIN_NAME, CDSP1_DOMAIN,
+    { TEST_DOMAIN_CDSP1_ID, TEST_CORE_CDSP, CDSP1_DOMAIN_NAME, CDSP1_DOMAIN,
       { "cdsp1", NULL },
       { "/dev/fastrpc-cdsp1", "/dev/fastrpc-cdsp1-secure" } },
-    { TEST_DOMAIN_GDSP0_ID, GDSP0_DOMAIN_NAME, GDSP0_DOMAIN,
+    { TEST_DOMAIN_GDSP0_ID, TEST_CORE_GDSP, GDSP0_DOMAIN_NAME, GDSP0_DOMAIN,
       { "gpdsp0", "gdsp0" },
       { "/dev/fastrpc-gdsp0", "/dev/fastrpc-gdsp0-secure" } },
-    { TEST_DOMAIN_GDSP1_ID, GDSP1_DOMAIN_NAME, GDSP1_DOMAIN,
+    { TEST_DOMAIN_GDSP1_ID, TEST_CORE_GDSP, GDSP1_DOMAIN_NAME, GDSP1_DOMAIN,
       { "gpdsp1", "gdsp1" },
       { "/dev/fastrpc-gdsp1", "/dev/fastrpc-gdsp1-secure" } },
 };
@@ -232,4 +233,29 @@ const char *test_utils_domain_name_for(int domain_id)
 const char *test_utils_domain_name(void)
 {
     return test_utils_domain_name_for(g_test_config.domain_id);
+}
+
+int test_domain_core_for(int domain_id)
+{
+    const domain_probe_t *probe = find_domain_probe(domain_id);
+
+    return probe != NULL ? (int)probe->core : -1;
+}
+
+const char *test_domain_core_name(int core)
+{
+    switch (core) {
+    case TEST_CORE_ADSP:
+        return "ADSP";
+    case TEST_CORE_MDSP:
+        return "MDSP";
+    case TEST_CORE_SDSP:
+        return "SDSP";
+    case TEST_CORE_CDSP:
+        return "CDSP";
+    case TEST_CORE_GDSP:
+        return "GDSP";
+    default:
+        return NULL;
+    }
 }

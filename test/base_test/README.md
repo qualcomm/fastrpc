@@ -235,6 +235,22 @@ Unit cases are tagged `unit`, and feature cases are tagged `feature`. Both
 are also tagged `DspQueue` and `positive` or `negative`, so you can select
 them with `--any-tags` or `--all-tags`.
 
+### Restricting a test to a DSP core
+
+`TEST_CASE_METADATA` accepts `TEST_METADATA_CORES(...)` alongside
+`TEST_METADATA_TAGS(...)` and `TEST_METADATA_DOMAINS(...)`. Cores are the
+`test_dsp_core_t` values from `utils/fastrpc_utils/test_domain.h`
+(`TEST_CORE_ADSP`, `TEST_CORE_MDSP`, `TEST_CORE_SDSP`, `TEST_CORE_CDSP`,
+`TEST_CORE_GDSP`); `test_domain_core_for()` maps a domain ID to its core, so
+`TEST_CORE_CDSP` matches both `cdsp` and `cdsp1`. If both domains and cores are
+given, a domain must match both lists.
+
+```c
+TEST_CASE_METADATA(DspQueueCreate, ValidDefaultParametersSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
+```
+
 ## CLI reference
 
 ```text
