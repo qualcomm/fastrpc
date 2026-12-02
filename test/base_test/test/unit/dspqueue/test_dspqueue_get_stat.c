@@ -154,7 +154,8 @@ TEST(DspQueueGetStat, GetWriteQueuePacketsSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetWriteQueuePacketsSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get WRITE_QUEUE_BYTES stat
@@ -176,7 +177,8 @@ TEST(DspQueueGetStat, GetWriteQueueBytesSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetWriteQueueBytesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get READ_QUEUE_PACKETS stat
@@ -198,7 +200,8 @@ TEST(DspQueueGetStat, GetReadQueuePacketsSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetReadQueuePacketsSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get READ_QUEUE_BYTES stat
@@ -220,7 +223,8 @@ TEST(DspQueueGetStat, GetReadQueueBytesSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetReadQueueBytesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get EARLY_WAKEUP_WAIT_TIME stat
@@ -242,7 +246,8 @@ TEST(DspQueueGetStat, GetEarlyWakeupWaitTimeSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetEarlyWakeupWaitTimeSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get EARLY_WAKEUP_MISSES stat
@@ -264,7 +269,8 @@ TEST(DspQueueGetStat, GetEarlyWakeupMissesSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetEarlyWakeupMissesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get all stat types sequentially
@@ -305,7 +311,8 @@ TEST(DspQueueGetStat, GetAllStatTypesSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetAllStatTypesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get same stat multiple times
@@ -337,7 +344,8 @@ TEST(DspQueueGetStat, GetSameStatMultipleTimesSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetSameStatMultipleTimesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -363,7 +371,8 @@ TEST(DspQueueGetStat, GetStatWithInvalidStatTypeFails)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetStatWithInvalidStatTypeFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get stat with negative stat type
@@ -385,7 +394,8 @@ TEST(DspQueueGetStat, GetStatWithNegativeStatTypeFails)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetStatWithNegativeStatTypeFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -412,7 +422,8 @@ TEST(DspQueueGetStat, GetStatImmediatelyAfterCreateSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetStatImmediatelyAfterCreateSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get stat with stat type at boundary (0)
@@ -434,7 +445,8 @@ TEST(DspQueueGetStat, GetStatWithZeroStatType)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetStatWithZeroStatType,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Get stat with maximum valid stat type
@@ -455,7 +467,8 @@ TEST(DspQueueGetStat, GetStatWithMaximumValidStatType)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueGetStat, GetStatWithMaximumValidStatType,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_get_stat")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */

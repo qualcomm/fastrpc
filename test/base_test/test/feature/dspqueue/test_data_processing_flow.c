@@ -205,7 +205,8 @@ TEST(DspQueueDataProcessingFlow, ProcessSingle)
     }
 }
 TEST_CASE_METADATA(DspQueueDataProcessingFlow, ProcessSingle,
-                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_data_processing"));
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_data_processing")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /*
  * ProcessMultiple - NUM_OPS byte-square requests with buffer reuse.
@@ -290,7 +291,8 @@ TEST(DspQueueDataProcessingFlow, ProcessMultiple)
     }
 }
 TEST_CASE_METADATA(DspQueueDataProcessingFlow, ProcessMultiple,
-                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_data_processing"));
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_data_processing")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ------------------------------------------------------------------ */
 

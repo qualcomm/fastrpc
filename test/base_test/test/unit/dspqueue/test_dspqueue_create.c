@@ -169,7 +169,8 @@ TEST(DspQueueCreate, ValidDefaultParametersSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, ValidDefaultParametersSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with explicit small queue sizes (4KB each)
@@ -188,7 +189,8 @@ TEST(DspQueueCreate, SmallQueueSizesSucceed)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, SmallQueueSizesSucceed,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with medium queue sizes (64KB each)
@@ -207,7 +209,8 @@ TEST(DspQueueCreate, MediumQueueSizesSucceed)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, MediumQueueSizesSucceed,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with large queue sizes (1MB each)
@@ -226,7 +229,8 @@ TEST(DspQueueCreate, LargeQueueSizesSucceed)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, LargeQueueSizesSucceed,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with asymmetric queue sizes (small req, large resp)
@@ -245,7 +249,8 @@ TEST(DspQueueCreate, AsymmetricQueueSizesSucceed)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, AsymmetricQueueSizesSucceed,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create multiple independent queues simultaneously
@@ -275,7 +280,8 @@ TEST(DspQueueCreate, MultipleQueuesSucceed)
     }
 }
 TEST_CASE_METADATA(DspQueueCreate, MultipleQueuesSucceed,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with domain -1 (use default/current domain)
@@ -293,7 +299,8 @@ TEST(DspQueueCreate, DefaultDomainSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, DefaultDomainSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue on CDSP domain explicitly
@@ -311,7 +318,8 @@ TEST(DspQueueCreate, CdspDomainSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, CdspDomainSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -332,7 +340,8 @@ TEST(DspQueueCreate, NullQueuePointerFails)
         AEE_EBADPARM, ret, "dspqueue_create with NULL queue pointer should return AEE_EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueCreate, NullQueuePointerFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Call dspqueue_create with invalid domain ID (out of range)
@@ -351,7 +360,8 @@ TEST(DspQueueCreate, InvalidDomainIdFails)
         "dspqueue_create with invalid domain should return AEE_EBADPARM or AEE_EUNSUPPORTED");
 }
 TEST_CASE_METADATA(DspQueueCreate, InvalidDomainIdFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Call dspqueue_create with non-zero flags (currently unsupported)
@@ -369,7 +379,8 @@ TEST(DspQueueCreate, NonZeroFlagsFails)
         AEE_EBADPARM, ret, "dspqueue_create with non-zero flags should return AEE_EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueCreate, NonZeroFlagsFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Call dspqueue_create with req_queue_size exceeding maximum
@@ -389,7 +400,8 @@ TEST(DspQueueCreate, ExcessiveReqQueueSizeFails)
         "dspqueue_create with excessive req_queue_size should return AEE_EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueCreate, ExcessiveReqQueueSizeFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Call dspqueue_create with resp_queue_size exceeding maximum
@@ -409,7 +421,8 @@ TEST(DspQueueCreate, ExcessiveRespQueueSizeFails)
         "dspqueue_create with excessive resp_queue_size should return AEE_EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueCreate, ExcessiveRespQueueSizeFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -432,7 +445,8 @@ TEST(DspQueueCreate, MaximumQueueSizeSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, MaximumQueueSizeSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with queue size at page boundary (4KB)
@@ -451,7 +465,8 @@ TEST(DspQueueCreate, PageBoundaryQueueSizeSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, PageBoundaryQueueSizeSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with unaligned queue size (4097 bytes)
@@ -470,7 +485,8 @@ TEST(DspQueueCreate, UnalignedQueueSizeSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, UnalignedQueueSizeSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with zero req_queue_size (use default)
@@ -489,7 +505,8 @@ TEST(DspQueueCreate, ZeroReqSizeUsesDefault)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, ZeroReqSizeUsesDefault,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with zero resp_queue_size (use default)
@@ -509,7 +526,8 @@ TEST(DspQueueCreate, ZeroRespSizeUsesDefault)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, ZeroRespSizeUsesDefault,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Create queue with both sizes zero (use defaults)
@@ -527,7 +545,8 @@ TEST(DspQueueCreate, BothSizesZeroUsesDefaults)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueCreate, BothSizesZeroUsesDefaults,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */

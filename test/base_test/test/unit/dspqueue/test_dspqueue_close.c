@@ -213,7 +213,8 @@ TEST(DspQueueClose, CloseDefaultQueueSucceeds)
                                     "dspqueue_close should return AEE_SUCCESS for valid queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseDefaultQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue with small queue sizes
@@ -231,7 +232,8 @@ TEST(DspQueueClose, CloseSmallQueueSucceeds)
                                     "dspqueue_close should succeed for queue with small sizes");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseSmallQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue with medium queue sizes
@@ -249,7 +251,8 @@ TEST(DspQueueClose, CloseMediumQueueSucceeds)
                                     "dspqueue_close should succeed for queue with medium sizes");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseMediumQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue with large queue sizes
@@ -267,7 +270,8 @@ TEST(DspQueueClose, CloseLargeQueueSucceeds)
                                     "dspqueue_close should succeed for queue with large sizes");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseLargeQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue with asymmetric queue sizes
@@ -285,7 +289,8 @@ TEST(DspQueueClose, CloseAsymmetricQueueSucceeds)
         AEE_SUCCESS, ret, "dspqueue_close should succeed for queue with asymmetric sizes");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseAsymmetricQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue with error callback
@@ -309,7 +314,8 @@ TEST(DspQueueClose, CloseQueueWithErrorCallbackSucceeds)
                                     "dspqueue_close should succeed for queue with error callback");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseQueueWithErrorCallbackSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close multiple queues in sequence
@@ -335,7 +341,8 @@ TEST(DspQueueClose, CloseMultipleQueuesSucceeds)
     }
 }
 TEST_CASE_METADATA(DspQueueClose, CloseMultipleQueuesSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close queues in reverse order of creation
@@ -362,7 +369,8 @@ TEST(DspQueueClose, CloseQueuesReverseOrderSucceeds)
     }
 }
 TEST_CASE_METADATA(DspQueueClose, CloseQueuesReverseOrderSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue immediately after creation (no operations)
@@ -387,7 +395,8 @@ TEST(DspQueueClose, CloseImmediatelyAfterCreateSucceeds)
                                     "dspqueue_close should succeed immediately after create");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseImmediatelyAfterCreateSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue on CDSP domain explicitly
@@ -410,7 +419,8 @@ TEST(DspQueueClose, CloseCdspDomainQueueSucceeds)
                                     "dspqueue_close should succeed for CDSP domain queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseCdspDomainQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close a queue with maximum valid queue size
@@ -429,7 +439,8 @@ TEST(DspQueueClose, CloseMaximumSizeQueueSucceeds)
                                     "dspqueue_close should succeed for maximum size queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseMaximumSizeQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -451,7 +462,8 @@ TEST(DspQueueClose, NullQueuePointerFails)
         AEE_EBADPARM, ret, "dspqueue_close with NULL queue pointer should return AEE_EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueClose, NullQueuePointerFails,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Resource Cleanup Verification                                 */
@@ -475,7 +487,8 @@ TEST(DspQueueClose, MemoryProperlyDeallocated)
     /* Note: Actual memory leak detection requires external tools like valgrind */
 }
 TEST_CASE_METADATA(DspQueueClose, MemoryProperlyDeallocated,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close multiple queues and verify all resources cleaned up
@@ -506,7 +519,8 @@ TEST(DspQueueClose, MultipleQueuesResourceCleanup)
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
 }
 TEST_CASE_METADATA(DspQueueClose, MultipleQueuesResourceCleanup,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 4: Edge Cases and Boundary Conditions                            */
@@ -529,7 +543,8 @@ TEST(DspQueueClose, CloseUnusedQueueSucceeds)
                                     "dspqueue_close should succeed for unused queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseUnusedQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close the first queue created in the process
@@ -547,7 +562,8 @@ TEST(DspQueueClose, CloseFirstQueueSucceeds)
                                     "dspqueue_close should succeed for first queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseFirstQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close queue after creating and closing many others
@@ -576,7 +592,8 @@ TEST(DspQueueClose, CloseAfterManyOperationsSucceeds)
                                     "dspqueue_close should succeed after many create/close cycles");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseAfterManyOperationsSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close queue with minimum valid size (page boundary)
@@ -594,7 +611,8 @@ TEST(DspQueueClose, CloseMinimumSizeQueueSucceeds)
                                     "dspqueue_close should succeed for minimum size queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseMinimumSizeQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Close queue created with default domain (-1)
@@ -618,7 +636,8 @@ TEST(DspQueueClose, CloseDefaultDomainQueueSucceeds)
                                     "dspqueue_close should succeed for default domain queue");
 }
 TEST_CASE_METADATA(DspQueueClose, CloseDefaultDomainQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 5: Thread Safety Tests                                           */
@@ -685,7 +704,8 @@ TEST(DspQueueClose, ConcurrentClosesDifferentQueuesSucceed)
     }
 }
 TEST_CASE_METADATA(DspQueueClose, ConcurrentClosesDifferentQueuesSucceed,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 6: Error Condition Tests                                         */
@@ -708,7 +728,8 @@ TEST(DspQueueClose, OperationsAfterCloseFail)
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
 }
 TEST_CASE_METADATA(DspQueueClose, OperationsAfterCloseFail,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_close"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_close")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */

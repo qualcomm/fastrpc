@@ -206,7 +206,8 @@ TEST(DspQueueExport, ExportDefaultQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportDefaultQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with small queue sizes
@@ -228,7 +229,8 @@ TEST(DspQueueExport, ExportSmallQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportSmallQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with medium queue sizes
@@ -250,7 +252,8 @@ TEST(DspQueueExport, ExportMediumQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportMediumQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with large queue sizes
@@ -272,7 +275,8 @@ TEST(DspQueueExport, ExportLargeQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportLargeQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with asymmetric queue sizes
@@ -294,7 +298,8 @@ TEST(DspQueueExport, ExportAsymmetricQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportAsymmetricQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue on CDSP domain explicitly
@@ -322,7 +327,8 @@ TEST(DspQueueExport, ExportCdspDomainQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportCdspDomainQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with maximum valid queue size
@@ -345,7 +351,8 @@ TEST(DspQueueExport, ExportMaximumSizeQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportMaximumSizeQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue immediately after creation (no operations)
@@ -374,7 +381,8 @@ TEST(DspQueueExport, ExportImmediatelyAfterCreateSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportImmediatelyAfterCreateSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -421,7 +429,8 @@ TEST(DspQueueExport, MultipleExportsGenerateUniqueIds)
     }
 }
 TEST_CASE_METADATA(DspQueueExport, MultipleExportsGenerateUniqueIds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Verify queue_id is non-zero for all valid exports
@@ -448,7 +457,8 @@ TEST(DspQueueExport, QueueIdAlwaysNonZero)
     }
 }
 TEST_CASE_METADATA(DspQueueExport, QueueIdAlwaysNonZero,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 4: Edge Cases and Boundary Conditions                            */
@@ -485,7 +495,8 @@ TEST(DspQueueExport, MultipleExportsOfSameQueue)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, MultipleExportsOfSameQueue,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export queue with minimum valid size (page boundary)
@@ -507,7 +518,8 @@ TEST(DspQueueExport, ExportMinimumSizeQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportMinimumSizeQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export queue created with default domain (-1)
@@ -537,7 +549,8 @@ TEST(DspQueueExport, ExportDefaultDomainQueueSucceeds)
     close_queue_or_fail(queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportDefaultDomainQueueSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export queue after creating and closing many others
@@ -578,7 +591,8 @@ TEST(DspQueueExport, ExportAfterManyOperationsSucceeds)
     close_queue_or_fail(final_queue);
 }
 TEST_CASE_METADATA(DspQueueExport, ExportAfterManyOperationsSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 5: State Verification                                            */
@@ -607,7 +621,8 @@ TEST(DspQueueExport, QueueUsableAfterExport)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret2, "Queue should be closable after export");
 }
 TEST_CASE_METADATA(DspQueueExport, QueueUsableAfterExport,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export multiple queues in sequence and verify all remain valid
@@ -641,7 +656,8 @@ TEST(DspQueueExport, MultipleExportedQueuesRemainIndependent)
     }
 }
 TEST_CASE_METADATA(DspQueueExport, MultipleExportedQueuesRemainIndependent,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 6: Thread Safety Tests                                           */
@@ -678,7 +694,8 @@ TEST(DspQueueExport, ProperLifecycleSequenceSucceeds)
                                     "Complete lifecycle (create->export->close) should succeed");
 }
 TEST_CASE_METADATA(DspQueueExport, ProperLifecycleSequenceSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export multiple queues and close them in different orders
@@ -712,7 +729,8 @@ TEST(DspQueueExport, CloseOrderIndependentAfterExport)
     }
 }
 TEST_CASE_METADATA(DspQueueExport, CloseOrderIndependentAfterExport,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Stress test - create, export, and close many queues
@@ -739,7 +757,8 @@ TEST(DspQueueExport, StressTestManyExports)
     }
 }
 TEST_CASE_METADATA(DspQueueExport, StressTestManyExports,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */

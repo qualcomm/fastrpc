@@ -157,7 +157,8 @@ TEST(DspQueueEchoFlow, EchoSingle)
     sem_destroy(&c.done_sem);
 }
 TEST_CASE_METADATA(DspQueueEchoFlow, EchoSingle,
-                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_echo"));
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_echo")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /*
  * EchoMultiple - send NUM_ECHOES messages and verify all come back in order.
@@ -210,7 +211,8 @@ TEST(DspQueueEchoFlow, EchoMultiple)
     sem_destroy(&c.done_sem);
 }
 TEST_CASE_METADATA(DspQueueEchoFlow, EchoMultiple,
-                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_echo"));
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_echo")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ------------------------------------------------------------------ */
 

@@ -198,7 +198,8 @@ TEST(DspQueueBufferManagement, TakeAndReleaseReference)
     rpcmem_free(out_buf);
 }
 TEST_CASE_METADATA(DspQueueBufferManagement, TakeAndReleaseReference,
-                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_buffer_management"));
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_buffer_management")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /*
  * ReuseBufferMultipleTimes
@@ -278,7 +279,8 @@ TEST(DspQueueBufferManagement, ReuseBufferMultipleTimes)
     rpcmem_free(out_buf);
 }
 TEST_CASE_METADATA(DspQueueBufferManagement, ReuseBufferMultipleTimes,
-                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_buffer_management"));
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_buffer_management")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ------------------------------------------------------------------ */
 

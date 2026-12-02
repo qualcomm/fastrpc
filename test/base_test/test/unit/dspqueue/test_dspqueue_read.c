@@ -191,7 +191,8 @@ TEST(DspQueueRead, ReadNoBlockFromEmptyQueueReturnsWouldBlock)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueRead, ReadNoBlockFromEmptyQueueReturnsWouldBlock,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek at empty queue with noblock
@@ -213,7 +214,8 @@ TEST(DspQueueRead, PeekNoBlockFromEmptyQueueReturnsWouldBlock)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueRead, PeekNoBlockFromEmptyQueueReturnsWouldBlock,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -251,7 +253,8 @@ TEST(DspQueueRead, ReadWithNullFlagsPointer)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueRead, ReadWithNullFlagsPointer,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -286,7 +289,8 @@ TEST(DspQueueRead, ReadWithZeroMaxMessageLength)
         "Read with zero max length should return SUCCESS, EBADPARM, or EBUFFERTOOSMALL");
 }
 TEST_CASE_METADATA(DspQueueRead, ReadWithZeroMaxMessageLength,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Read with timeout of zero (should return immediately)
@@ -323,7 +327,8 @@ TEST(DspQueueRead, ReadWithZeroTimeoutReturnsImmediately)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueRead, ReadWithZeroTimeoutReturnsImmediately,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Read with buffer array but zero max buffers
@@ -359,7 +364,8 @@ TEST(DspQueueRead, ReadWithBufferArrayButZeroMaxSucceeds)
     TEST_ASSERT_EQUAL(0, num_bufs);
 }
 TEST_CASE_METADATA(DspQueueRead, ReadWithBufferArrayButZeroMaxSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Read with excessive max buffer count
@@ -397,7 +403,8 @@ TEST(DspQueueRead, ReadWithExcessiveMaxBufferCount)
         "Read with excessive max buffer count should return SUCCESS or EBADPARM");
 }
 TEST_CASE_METADATA(DspQueueRead, ReadWithExcessiveMaxBufferCount,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Blocking peek with timeout
@@ -432,7 +439,8 @@ TEST(DspQueueRead, PeekWithTimeoutOnEmptyQueueExpires)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueueRead, PeekWithTimeoutOnEmptyQueueExpires,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */

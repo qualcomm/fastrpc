@@ -200,7 +200,8 @@ TEST(DspQueuePeek, PeekNoBlockFromEmptyQueueReturnsWouldBlock)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekNoBlockFromEmptyQueueReturnsWouldBlock,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek at empty queue with timeout
@@ -234,7 +235,8 @@ TEST(DspQueuePeek, PeekWithTimeoutFromEmptyQueueExpires)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekWithTimeoutFromEmptyQueueExpires,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek at queue with message
@@ -260,7 +262,8 @@ TEST(DspQueuePeek, PeekNoBlockWithMessageSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekNoBlockWithMessageSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek with blocking call and timeout
@@ -286,7 +289,8 @@ TEST(DspQueuePeek, PeekBlockingWithTimeoutSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekBlockingWithTimeoutSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek zero-length message
@@ -312,7 +316,8 @@ TEST(DspQueuePeek, PeekZeroLengthMessageSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekZeroLengthMessageSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek does not consume message
@@ -343,7 +348,8 @@ TEST(DspQueuePeek, PeekDoesNotConsumeMessage)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekDoesNotConsumeMessage,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek multiple messages sequentially
@@ -377,7 +383,8 @@ TEST(DspQueuePeek, PeekMultipleMessagesSequentially)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekMultipleMessagesSequentially,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
@@ -414,7 +421,8 @@ TEST(DspQueuePeek, PeekWithNullFlagsPointer)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekWithNullFlagsPointer,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -454,7 +462,8 @@ TEST(DspQueuePeek, PeekWithZeroTimeoutReturnsImmediately)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekWithZeroTimeoutReturnsImmediately,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek with num_buffers pointer
@@ -484,7 +493,8 @@ TEST(DspQueuePeek, PeekWithNumBuffersPointer)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekWithNumBuffersPointer,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek with NULL num_buffers pointer
@@ -511,7 +521,8 @@ TEST(DspQueuePeek, PeekWithNullNumBuffersPointer)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekWithNullNumBuffersPointer,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek large message
@@ -545,7 +556,8 @@ TEST(DspQueuePeek, PeekLargeMessageSucceeds)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekLargeMessageSucceeds,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek then read returns same message
@@ -584,7 +596,8 @@ TEST(DspQueuePeek, PeekThenReadReturnsSameMessage)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekThenReadReturnsSameMessage,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek with very short timeout
@@ -606,7 +619,8 @@ TEST(DspQueuePeek, PeekWithVeryShortTimeoutExpires)
     close_test_queue(queue);
 }
 TEST_CASE_METADATA(DspQueuePeek, PeekWithVeryShortTimeoutExpires,
-                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek"));
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_peek")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */
