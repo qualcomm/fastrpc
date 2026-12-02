@@ -22,6 +22,17 @@ typedef enum {
     TEST_DOMAIN_GDSP1_ID = 6,
 } test_domain_id_t;
 
+/* DSP core families. Several domains can share one core type (CDSP and CDSP1
+ * are both CDSP cores); use these to gate tests on a capability of the core
+ * rather than on individual domain IDs. */
+typedef enum {
+    TEST_CORE_ADSP = 0,
+    TEST_CORE_MDSP = 1,
+    TEST_CORE_SDSP = 2,
+    TEST_CORE_CDSP = 3,
+    TEST_CORE_GDSP = 4,
+} test_dsp_core_t;
+
 #ifndef TEST_DOMAIN_DEFAULT_ID
 #define TEST_DOMAIN_DEFAULT_ID TEST_DOMAIN_CDSP_ID
 #endif
@@ -35,6 +46,12 @@ int test_domain_is_supported(int domain_id);
 
 /* Returns the number of supported domains used for explicit-domain capacity. */
 int test_domain_count(void);
+
+/* Returns the DSP core type of domain_id, or -1 when the domain is unknown. */
+int test_domain_core_for(int domain_id);
+
+/* Returns a printable name for a test_dsp_core_t value, or NULL if invalid. */
+const char *test_domain_core_name(int core);
 
 /* Discovers running domains with usable FastRPC device nodes. */
 int test_domain_discover(int domains[NUM_DOMAINS]);

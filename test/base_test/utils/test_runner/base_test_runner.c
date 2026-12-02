@@ -472,6 +472,21 @@ static int metadata_validate_entry(const unity_test_case_metadata_t *entry)
         return 0;
     }
 
+    if (entry->has_cores) {
+        if (!entry->cores || entry->core_count == 0)
+            return 0;
+        for (size_t i = 0; i < entry->core_count; i++) {
+            if (!test_domain_core_name(entry->cores[i]))
+                return 0;
+            for (size_t j = i + 1; j < entry->core_count; j++) {
+                if (entry->cores[i] == entry->cores[j])
+                    return 0;
+            }
+        }
+    } else if (entry->cores || entry->core_count != 0) {
+        return 0;
+    }
+
     return 1;
 }
 
@@ -710,12 +725,51 @@ void unity_test_case_ignore(const char *printable_name, const char *group,
     }
 }
 
+static int test_case_core_supported(const unity_test_case_metadata_t *entry, int domain_id)
+{
+    int core;
+
+    if (!entry || entry->invalid || !entry->has_cores)
+        return !(entry && entry->invalid);
+    if (!entry->cores || entry->core_count == 0)
+        return 0;
+    core = test_domain_core_for(domain_id);
+    for (size_t i = 0; i < entry->core_count; i++) {
+        if (entry->cores[i] == core)
+            return 1;
+    }
+    return 0;
+}
+
+/* Formats the required core list of entry as "CDSP" or "CDSP or GDSP". */
+static const char *test_case_required_cores(const unity_test_case_metadata_t *entry)
+{
+    static char buf[64];
+    size_t used = 0;
+
+    buf[0] = '\0';
+    for (size_t i = 0; entry && i < entry->core_count; i++) {
+        const char *core_name = test_domain_core_name(entry->cores[i]);
+        int written = snprintf(buf + used, sizeof(buf) - used, "%s%s", i ? " or " : "",
+                               core_name ? core_name : "?");
+
+        if (written < 0 || (size_t)written >= sizeof(buf) - used)
+            break;
+        used += (size_t)written;
+    }
+    return buf;
+}
+
 static void print_metadata_skip(const char *group, const char *name)
 {
     print_test_header(group, name);
     printf(DETAIL_INDENT "Result: SKIP\n");
     if (!unity_test_case_tag_filter_passes(group, name))
         printf(DETAIL_INDENT "Reason: test does not match the selected tag filters\n");
+    else if (!test_case_core_supported(unity_test_case_metadata_find(group, name),
+                                       g_test_config.domain_id))
+        printf(DETAIL_INDENT "Reason: test requires a %s core\n",
+               test_case_required_cores(unity_test_case_metadata_find(group, name)));
     else if (!unity_test_case_domain_supported(group, name, g_test_config.domain_id))
         printf(DETAIL_INDENT "Reason: test is not supported by the selected domain\n");
     else
@@ -728,6 +782,8 @@ int unity_test_case_domain_supported(const char *group, const char *name, int do
 {
     const unity_test_case_metadata_t *entry = unity_test_case_metadata_find(group, name);
 
+    if (!test_case_core_supported(entry, domain_id))
+        return 0;
     if (!entry || entry->invalid || !entry->has_domains)
         return entry && entry->invalid ? 0 : 1;
 
