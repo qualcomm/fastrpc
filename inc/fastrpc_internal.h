@@ -261,10 +261,14 @@ bool fastrpc_is_valid_effec_domain(int effec_domain_id);
 // URI string of Domain. Domain name needs to be appended to domain URI.
 #define FASTRPC_DOMAIN_URI "&_dom="
 
-/* Additional URI length required to add domain and session information to URI
- * Two extra characters for session ID > 9 and domain name more than 4 characters.
+/*
+ * Additional URI length for appending "&_dom=<name>&_session=<id>" to a
+ * module URI. Covers the longest domain name (MAX_DOMAIN_NAMELEN) and a
+ * full uint32 session id.
  */
-#define FASTRPC_URI_BUF_LEN (strlen(CDSP1_DOMAIN) + strlen(FASTRPC_SESSION1_URI) + 2)
+#define FASTRPC_URI_BUF_LEN (strlen(FASTRPC_DOMAIN_URI) + MAX_DOMAIN_NAMELEN + \
+			     strlen(FASTRPC_SESSION_URI) + 10 /* max digits in a uint32 session id */ \
+			     + 1 /* NUL */)
 
 /**
  * Maximum values of enums exposed in remote
