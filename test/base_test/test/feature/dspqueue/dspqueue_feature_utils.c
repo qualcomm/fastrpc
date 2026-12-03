@@ -7,7 +7,7 @@
  */
 
 #include "dspqueue_feature_utils.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "test_utils.h"
 #include <stdio.h>
 #include <string.h>
@@ -23,7 +23,7 @@ dspqueue_feature_state_t g_dspqueue_feature_state = {
 int dspqueue_feature_init(int domain_id)
 {
     int ret = AEE_SUCCESS;
-    char uri[512];
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
 
     if (g_dspqueue_feature_state.initialized) {
         printf("[dspqueue-feature] Already initialized for domain %d\n",
@@ -40,23 +40,26 @@ int dspqueue_feature_init(int domain_id)
      * The FastRPC driver requires a name string (e.g. "&_dom=cdsp"),
      * not an integer, in the URI.
      */
-    test_utils_domain_uri_for(domain_id, uri, sizeof(uri));
-
-    /*
-     * Step 2: Enable unsigned PD.
-     * Must happen before remote_handle64_open() on this domain.
-     * Non-zero return is a warning, not a hard error.
-     */
-    ret = test_utils_enable_unsigned_pd(domain_id);
-    if (ret != AEE_SUCCESS) {
-        printf("[dspqueue-feature] WARNING: enable_unsigned_pd returned 0x%x (%s) "
-               "- continuing\n",
-               ret, test_utils_err_str(ret));
+    if (test_utils_domain_uri_for(domain_id, uri, sizeof(uri)) != 0) {
+        printf("[dspqueue-feature] ERROR: no URI for domain %d\n", domain_id);
         fflush(stdout);
+        return AEE_EBADDOMAIN;
     }
 
     /*
-     * Step 3: Open libfastrpc_test_skel.so to spawn the DSP PD.
+     * Step 2: Set DSP_LIBRARY_PATH and, when unsigned-PD control is on
+     * (-u 1, the default), enable unsigned PD. Must happen before
+     * remote_handle64_open() on this domain.
+     */
+    ret = test_utils_setup_test();
+    if (ret != AEE_SUCCESS) {
+        printf("[dspqueue-feature] ERROR: test setup failed: 0x%x\n", ret);
+        fflush(stdout);
+        return ret;
+    }
+
+    /*
+     * Step 3: Open libfastrpc_base_test_skel.so to spawn the DSP PD.
      *
      * Now that dspqueue_rpc_skel has been released, this open creates a
      * fresh PD.  All subsequent dspqueue_create() calls in the test body
@@ -66,10 +69,9 @@ int dspqueue_feature_init(int domain_id)
     printf("[dspqueue-feature] Opening URI: %s\n", uri);
     fflush(stdout);
 
-    ret = fastrpc_test_open(uri, &g_dspqueue_feature_state.dspqueue_rpc_handle);
+    ret = fastrpc_base_test_open(uri, &g_dspqueue_feature_state.dspqueue_rpc_handle);
     if (ret != AEE_SUCCESS) {
-        printf("[dspqueue-feature] ERROR: fastrpc_test_open failed: 0x%x (%s)\n", ret,
-               test_utils_err_str(ret));
+        printf("[dspqueue-feature] ERROR: fastrpc_base_test_open failed: 0x%x\n", ret);
         fflush(stdout);
         return ret;
     }
@@ -97,13 +99,13 @@ int dspqueue_feature_cleanup(void)
      */
     if (g_dspqueue_feature_state.dsp_started) {
         uint64_t t;
-        fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &t);
+        fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &t);
         g_dspqueue_feature_state.dsp_started = 0;
     }
 
     /* Close the fastrpc_test handle opened in dspqueue_feature_init(). */
     if (g_dspqueue_feature_state.dspqueue_rpc_handle != 0) {
-        fastrpc_test_close(g_dspqueue_feature_state.dspqueue_rpc_handle);
+        fastrpc_base_test_close(g_dspqueue_feature_state.dspqueue_rpc_handle);
         g_dspqueue_feature_state.dspqueue_rpc_handle = 0;
     }
 

@@ -6,7 +6,7 @@
  *
  * Mirrors examples/dspqueue/src/dspqueue_sample.c::echo_test().
  * The CPU creates a queue, exports it, starts the DSP-side service via
- * fastrpc_test_dspqueue_start(), sends echo messages, waits for responses
+ * fastrpc_base_test_dspqueue_start(), sends echo messages, waits for responses
  * in a packet callback, then stops the DSP service and closes the queue.
  */
 
@@ -15,6 +15,7 @@
 #include "dspqueue_feature_utils.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <semaphore.h>
 #include <stdio.h>
@@ -22,7 +23,7 @@
 #include <string.h>
 #include <time.h>
 
-/* Message types - must match fastrpc_test_imp.c */
+/* Message types - must match fastrpc_base_test_imp.c */
 #define MSG_ECHO 1
 #define MSG_ECHO_RESP 2
 
@@ -41,6 +42,8 @@ static void packet_cb(dspqueue_t queue, AEEResult error, void *context)
 {
     struct echo_ctx *c = (struct echo_ctx *)context;
     uint32_t msg[2], flags, msg_len, num_bufs;
+
+    (void)error;
 
     while (1) {
         int ret = dspqueue_read_noblock(queue, &flags, 0, &num_bufs, NULL, sizeof(msg), &msg_len,
@@ -72,6 +75,7 @@ static void packet_cb(dspqueue_t queue, AEEResult error, void *context)
 static void error_cb(dspqueue_t queue, AEEResult error, void *context)
 {
     struct echo_ctx *c = (struct echo_ctx *)context;
+    (void)queue;
     c->failed = 1;
     snprintf(c->err, sizeof(c->err), "error_cb: 0x%x", error);
     sem_post(&c->done_sem);
@@ -125,7 +129,7 @@ TEST(DspQueueEchoFlow, EchoSingle)
     ret = dspqueue_export(queue, &dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_export");
 
-    ret = fastrpc_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_start");
     g_dspqueue_feature_state.dsp_started = 1;
 
@@ -143,7 +147,7 @@ TEST(DspQueueEchoFlow, EchoSingle)
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, wait_done(&c, 5), "timeout waiting for echo");
     TEST_ASSERT_FALSE_MESSAGE(c.failed, c.err);
 
-    fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
+    fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
     g_dspqueue_feature_state.dsp_started = 0;
     {
         int _close_ret;
@@ -152,7 +156,9 @@ TEST(DspQueueEchoFlow, EchoSingle)
     }
     sem_destroy(&c.done_sem);
 }
-TEST_CASE_TAGS(DspQueueEchoFlow, EchoSingle, "DspQueue", "feature", "positive", "dspqueue_echo");
+TEST_CASE_METADATA(DspQueueEchoFlow, EchoSingle,
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_echo")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /*
  * EchoMultiple - send NUM_ECHOES messages and verify all come back in order.
@@ -180,7 +186,7 @@ TEST(DspQueueEchoFlow, EchoMultiple)
     ret = dspqueue_export(queue, &dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_export");
 
-    ret = fastrpc_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_start");
     g_dspqueue_feature_state.dsp_started = 1;
 
@@ -195,7 +201,7 @@ TEST(DspQueueEchoFlow, EchoMultiple)
     TEST_ASSERT_FALSE_MESSAGE(c.failed, c.err);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(NUM_ECHOES, c.next, "response count");
 
-    fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
+    fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
     g_dspqueue_feature_state.dsp_started = 0;
     {
         int _close_ret;
@@ -204,7 +210,9 @@ TEST(DspQueueEchoFlow, EchoMultiple)
     }
     sem_destroy(&c.done_sem);
 }
-TEST_CASE_TAGS(DspQueueEchoFlow, EchoMultiple, "DspQueue", "feature", "positive", "dspqueue_echo");
+TEST_CASE_METADATA(DspQueueEchoFlow, EchoMultiple,
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_echo")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ------------------------------------------------------------------ */
 

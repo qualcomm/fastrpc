@@ -1,548 +1,299 @@
-# base_test
+# FastRPC `base_test`
 
-Feature test suite for the Qualcomm FastRPC library.
+`base_test` is a device-side AArch64 test runner for FastRPC. It calls the
+QAIC-generated interface from the CPU and exercises the corresponding test
+skeleton on a Hexagon DSP; it is not a host-side emulator.
 
-Tests run on the **host CPU** and exercise the DSP over FastRPC.  The build
-produces a standalone host test binary (`fastrpc_test`), a legacy-runner plugin
-(`libbase_test.so`), and a Hexagon DSP shared library
-(`libfastrpc_test_skel.so`).  Use either host artifact together with the DSP
-library.
-
----
-
-## Table of Contents
-
-1. [Repository layout](#repository-layout)
-2. [Prerequisites](#prerequisites)
-3. [Step 1 — Build the fastrpc library](#step-1--build-the-fastrpc-library)
-4. [Step 2 — Configure QAIC generation](#step-2--configure-qaic-generation)
-5. [Step 3 — Build with CMake](#step-3--build-with-cmake)
-6. [Build artifacts](#build-artifacts)
-7. [Running the tests](#running-the-tests)
-   - [Sample output](#sample-output)
-8. [Adding tests](#adding-tests)
-9. [Contributing — rules and policies](#contributing--rules-and-policies)
-   - [Linux kernel coding style](#linux-kernel-coding-style)
-
----
-
-## Repository layout
-
-```
-test/base_test/
-├── CMakeLists.txt                  # build root
-├── root_all_tests.c                # main() — dispatches all suite runners
-│
-├── cmake/
-│   └── platform/
-│       ├── linux.cmake             # aarch64-linux-gnu toolchain
-│       └── android.cmake           # aarch64-linux-android NDK toolchain
-│
-├── idl/
-│   ├── fastrpc_test.idl            # interface definition (source of truth)
-│   └── impl/
-│       └── fastrpc_test_imp.c      # DSP-side method implementations
-│
-├── utils/                          # shared test infrastructure
-│   ├── fastrpc_utils/              # DSP domain helpers, error strings, CLI parsing
-│   ├── log_capture/                # kernel / logcat log capture
-│   └── reporting/
-│       └── unity/                  # Unity fixture output hooks
-│
-├── test/
-│   ├── feature/
-│   │   └── dspqueue/              # DSPQueue tests
-│   │       └── all_tests.c        # suite entry point
-│   └── unit/
-│       └── dspqueue/
-|           └── all_tests.c
-│
-├── bin/
-│   └── CMakeLists.txt              # builds host binary, plugin, and DSP skel
-│
-└── vendor/
-    └── unity/                      # ThrowTheSwitch/Unity (git submodule)
-```
-
----
+It is replacing the legacy `fastrpc_test`; see
+[MIGRATION.md](MIGRATION.md) for the coverage map and the migration plan.
 
 ## Prerequisites
 
-| Tool | Version | Purpose |
-|------|---------|---------|
-| CMake | ≥ 3.21 | Build system |
-| Ninja | any | Recommended generator |
-| clang / clang++ | any recent | Cross-compiler for aarch64 |
-| llvm-ar, llvm-ranlib, ld.lld, llvm-strip | matching clang | LLVM toolchain utilities |
-| QAIC | Hexagon SDK | IDL stub/skel code generation |
-| Android NDK | r25c or later | Android target only |
+- A supported AArch64 Linux or Android cross-toolchain.
+- CMake 3.21 or newer and Ninja (for the standalone CMake build).
+- QAIC, available as an executable file (`QAIC_EXECUTABLE` or `qaic` on `PATH`).
+- A host AArch64 cross-toolchain selected with the standard `CC`, `CXX`, `AS`,
+  `LD`, `AR`, `RANLIB`, and `STRIP` variables.
+- A Hexagon compiler and linker for the DSP skeleton (`HEXAGON_CLANG` and
+  `HEXAGON_LD`, or `hexagon-clang` and `ld.lld` on `PATH`). A host GCC does not
+  replace the Hexagon compiler for the DSP-side library.
+- A device with FastRPC drivers, a running DSP, and access to `/dev/fastrpc-*`.
+- The Unity submodule:
 
-From the fastrpc repository root, initialise the Unity submodule before the
-first build:
+  From the workspace root:
 
-```bash
-git submodule update --init --recursive
+  ```sh
+  git submodule update --init --recursive
+  ```
+
+Linux Autotools builds also require `libyaml` and `libbsd`. Android builds
+require an Android NDK and `ANDROID_NDK_HOME`.
+
+Cross-compilation uses the standard CMake toolchain-file mechanism. The
+Linux toolchain file reuses the cross-tool variables from the root build when
+they are set; the Android NDK toolchain selects its own tools based on the
+configured ABI and API level.
+
+For Android, set the NDK location:
+
+```sh
+export ANDROID_NDK_HOME=/path/to/android-ndk
 ```
 
----
+Set the DSP-only tools explicitly when they are not on `PATH`:
 
-## Step 1 — Build the fastrpc library
+```sh
+export QAIC_EXECUTABLE=/path/to/qaic
+export HEXAGON_CLANG=/path/to/hexagon-clang
+export HEXAGON_LD=/path/to/ld.lld
+# export DSP_ARCH=73  # optional; 73 is the default
+```
 
-`base_test` links against `libcdsprpc.so` from the fastrpc repository root.
-Build it first:
+Explicit `-D...` CMake values and `--with-qaic`/`--with-dsp-arch` Autotools
+options take precedence over environment variables. `CMAKE_C_COMPILER`,
+`CMAKE_CXX_COMPILER`, `CMAKE_AR`, `CMAKE_RANLIB`, `CMAKE_LINKER`, and
+`CMAKE_STRIP` may be supplied explicitly when a CMake cache value is preferred.
+Warnings are enabled with `-Wall -Wextra` but are not errors by default. Pass
+`-DBASE_TEST_WERROR=ON` to a CMake configure command to make warnings fatal for
+the CPU test targets and Hexagon DSP objects; omit it (or set it to `OFF`) to
+keep warnings non-fatal.
 
-```bash
-# Linux (aarch64)
-cd /path/to/fastrpc
+## Build for Linux
+
+### Option 1: `./gitcompile`
+
+From the repository root:
+
+```sh
+./gitcompile --host=aarch64-linux-gnu \
+  --enable-base-test
+```
+
+This builds FastRPC and then invokes the base-test CMake build. Run
+`make base-test` separately when `GITCOMPILE_NO_MAKE=1` was used.
+
+### Option 2: CMake
+
+Build the FastRPC library first, then configure and build the test suite:
+
+```sh
 ./gitcompile --host=aarch64-linux-gnu
 
-# Android (aarch64)
+cmake -S test/base_test -B test/base_test/builddir -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/test/base_test/cmake/toolchain/aarch64-linux-gnu.cmake"
+cmake --build test/base_test/builddir
+```
+
+To build against an installed FastRPC rather than the in-tree build, pass its
+installation prefix to CMake:
+
+```sh
+cmake -S test/base_test -B test/base_test/builddir -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/test/base_test/cmake/toolchain/aarch64-linux-gnu.cmake" \
+  -DFASTRPC_PREFIX=/path/to/fastrpc-prefix
+cmake --build test/base_test/builddir
+```
+
+The prefix must contain the public headers under `include/fastrpc/` and
+`libcdsprpc` under `lib/` (or a platform-specific library directory).
+
+## Build for Android
+
+Set `ANDROID_NDK_HOME` as shown above before using either option.
+
+### Option 1: `./gitcompile`
+
+```sh
+./gitcompile --host=aarch64-linux-android \
+  --enable-base-test
+```
+
+### Option 2: CMake
+
+Build the FastRPC library first, then configure and build the Android test
+suite with the same Android API level used for the library and supported by the
+target device and NDK. `android-35` below is an example; replace it if the
+FastRPC library was built for a different API level:
+
+```sh
 ./gitcompile --host=aarch64-linux-android
+
+cmake -S test/base_test -B test/base_test/builddir -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-35
+cmake --build test/base_test/builddir
 ```
 
-The build expects the library at:
+## Expected artifacts
 
-```
-<fastrpc_root>/src/.libs/libcdsprpc.so
-```
+After a successful build:
 
----
-
-## Step 2 — Configure QAIC generation
-
-The CMake build runs **QAIC** automatically to generate `fastrpc_test.h`, the
-CPU stub, and the DSP skel from `idl/fastrpc_test.idl`. Pass the compiler path
-when configuring. QAIC resolves shared IDL includes from `<FASTRPC_ROOT>/idl`.
-
-```bash
--DQAIC_EXECUTABLE=/path/to/qaic
+```text
+test/base_test/builddir/bin/fastrpc-base-test
+test/base_test/builddir/bin/libfastrpc_base_test_skel.so
 ```
 
-Generated files are written under `<builddir>/idl/generated/` and refreshed
-when the source IDL, its included IDLs, or the QAIC executable changes.
+`fastrpc-base-test` is the AArch64 CPU-side runner. `libfastrpc_base_test_skel.so` is
+the Hexagon DSP-side skeleton. QAIC-generated sources are placed under
+`test/base_test/builddir/idl/generated/`.
 
-The three generated files serve distinct roles:
+## Deployment
 
-| File | Compiled into | Purpose |
-|------|--------------|---------|
-| `fastrpc_test.h` | both | Shared API declarations |
-| `fastrpc_test_stub.c` | `fastrpc_test` (host) | Marshals CPU→DSP calls over FastRPC |
-| `fastrpc_test_skel.c` | `libfastrpc_test_skel.so` (DSP) | Dispatches incoming RPC to `fastrpc_test_imp.c` |
+The following example stages both artifacts in the shell-accessible temporary
+directory on an Android device:
 
----
-
-## Step 3 — Build with CMake
-
-### Linux — aarch64-linux-gnu
-
-```bash
-cmake -B builddir \
-      -DFASTRPC_ROOT=/path/to/fastrpc \
-      -DQAIC_EXECUTABLE=/path/to/qaic \
-      -G Ninja
-
-cmake --build builddir
+```sh
+adb push test/base_test/builddir/bin/fastrpc-base-test /data/local/tmp/
+adb push test/base_test/builddir/bin/libfastrpc_base_test_skel.so /data/local/tmp/
 ```
 
-### Android — aarch64-linux-android (API 35)
+The FastRPC DSP loader must support the directory used for the skeleton; do
+not assume `/data/local/tmp` is in the device's search path. If it is not, push
+the skeleton to a supported DSP library directory and use that path below. If
+the skeleton is already installed in a search directory, the second push is
+unnecessary; installing `libcdsprpc.so` does not replace the DSP skeleton. The
+runner, FastRPC library, skeleton, DSP architecture, and target domain must
+come from compatible builds.
 
-```bash
-cmake -B builddir \
-      -DTARGET_PLATFORM=android \
-      -DFASTRPC_ROOT=/path/to/fastrpc \
-      -DQAIC_EXECUTABLE=/path/to/qaic \
-      -DANDROID_NDK_HOME=/path/to/android-ndk \
-      -G Ninja
+No device deployment or execution has been verified for these examples.
 
-cmake --build builddir
+## Running the test
+
+Run from the repository root, or adjust the paths accordingly:
+
+```sh
+adb shell 'DSP_LIBRARY_PATH=/data/local/tmp /data/local/tmp/fastrpc-base-test -d 3'
 ```
 
-### CMake options
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `TARGET_PLATFORM` | `linux` | Target platform: `linux` or `android` |
-| `FASTRPC_ROOT` | auto-detected | Path to the fastrpc repository root |
-| `QAIC_EXECUTABLE` | — | Path to the QAIC compiler (required) |
-| `ANDROID_NDK_HOME` | — | Path to the Android NDK root (android only) |
-| `DSP_ARCH` | `73` | Hexagon DSP architecture version (e.g. `68`, `73`, `75`) |
-| `CMAKE_BUILD_TYPE` | `RelWithDebInfo` | `Debug`, `Release`, `RelWithDebInfo`, `MinSizeRel` |
-
-`FASTRPC_ROOT` is auto-detected as `../..` relative to this directory when not
-set explicitly, which is correct when `base_test` lives at
-`<fastrpc_root>/test/base_test`.
-
----
-
-## Build artifacts
-
-All artifacts are placed in `<builddir>/bin/`.
-
-### `fastrpc_test` — host test binary
-
-The CPU-side test executable.  Links together:
-
-- `root_all_tests.c` — `main()`, initialises reporting, dispatches suite runners
-- suite static libraries containing the unit and feature test sources
-- `fastrpc_test_stub` — QAIC-generated CPU→DSP RPC stub
-- `utils` — reporting, log capture, and FastRPC helper utilities
-- `unity` — ThrowTheSwitch/Unity test framework (fixture + memory extensions)
-- `libcdsprpc.so` — FastRPC runtime (dynamically linked)
-
-Push to the target device and run directly:
-
-```bash
-adb push builddir/bin/fastrpc_test /data/local/tmp/
-adb shell /data/local/tmp/fastrpc_test
-```
-
-### `libbase_test.so` — legacy `fastrpc_test` plugin
-
-This module contains the same Unity suites as `fastrpc_test` and exports the
-legacy loader entry point:
-
-```c
-int run_test(int domain_id, bool is_unsignedpd_enabled);
-```
-
-Install it with the same prefix used for the root FastRPC Autotools build so
-the legacy runner finds it in `<prefix>/lib/fastrpc_test/`:
-
-```bash
-cmake --install builddir --prefix /usr/local
-fastrpc_test -d 3 -U 1 -t linux -a v68
-```
-
-The legacy runner reports `libbase_test.so` as one module while Unity prints
-the individual base-test cases. Group, case, and tag filtering remain available
-through the standalone `fastrpc_test` binary.
-
-### `libfastrpc_test_skel.so` — Hexagon DSP shared library
-
-The DSP-side skel, compiled with `--target=hexagon -mv<DSP_ARCH>`.  Built
-automatically when `clang` is found in `PATH`; skipped silently otherwise
-(the host binary is unaffected).
-
-Contains:
-
-- `fastrpc_test_skel.c` — QAIC-generated RPC dispatch table
-- `fastrpc_test_imp.c` — DSP-side method implementations
-
-Push to the DSP library search path before running the host binary:
-
-```bash
-adb push builddir/bin/libfastrpc_test_skel.so /usr/lib/rfsa/adsp/
-# or set DSP_LIBRARY_PATH at runtime:
-adb shell "DSP_LIBRARY_PATH=/data/local/tmp /data/local/tmp/fastrpc_test"
-```
-
----
-
-## Running the tests
-
-```bash
-# Run all tests on every discovered, running FastRPC DSP domain
-./bin/fastrpc_test
-
-# Run a specific test group
-./bin/fastrpc_test -g DspHeapStress
-
-# Run a specific test case
-./bin/fastrpc_test -g DspHeapStress -n SmallFixedSize
-
-# List test metadata without accessing a DSP or running tests
-./bin/fastrpc_test -l tests
-./bin/fastrpc_test -l groups
-./bin/fastrpc_test -l tags
-
-# Equivalent long forms
-./bin/fastrpc_test --list-tests
-./bin/fastrpc_test --list-groups
-./bin/fastrpc_test --list-tags
-
-# List matching tests without running them
-./bin/fastrpc_test --list-tests -G DspQueueCreate --all-tags negative
-
-# Verbose output (prints each test name as it runs)
-./bin/fastrpc_test -v
-
-# Target a specific DSP domain
-./bin/fastrpc_test -d 3
-
-# Target only a selected set of DSP domains (repeat -d)
-./bin/fastrpc_test -d 0 -d 3 -d 4
-
-# Disable unsigned PD (for signed skels)
-./bin/fastrpc_test -u 0
-
-# Filter by tag (OR — run tests that have any of these tags)
-./bin/fastrpc_test --any-tags feature positive
-
-# Filter by tag (AND — run tests that have all of these tags)
-./bin/fastrpc_test --all-tags UserHeap dsp_heap_stress
-
-# Suppress output for passing tests — only failures and skips are shown
-./bin/fastrpc_test --silent
-```
-
-Listing commands print one sorted entry per line. Existing group, test-name,
-and tag filters narrow test and group listings. Tag listings always show every
-available tag. Test setup and DSP discovery are never performed.
-
-`--silent` buffers each test's header/body/footer output and only prints it
-if the test fails or is skipped; passing tests produce no output at all. The
-final summary is unaffected. Because the buffer is only flushed after a test
-completes, a hang inside a test won't show anything on the console until it
-finishes or is interrupted — unlike the default mode, where the header box
-prints live before the test body runs.
+Use `-d` to select a domain. Without `-d`, the runner runs on all available DSP nodes.
+Each domain's tests are printed in their own `BEGIN DOMAIN`/`END DOMAIN` block, and
+the per-domain summaries are collected at the end, just above the overall summary.
 
 ### Sample output
 
-```
-root@iq-9075-evk:/usr/local/bin# fastrpc_test -d 3
-[test_config] selected domains: cdsp(3)
+```text
+BEGIN DOMAIN
+Name: cdsp
+ID: 3
 
-[test_config] running tests on cdsp domain (3)
+  TEST CalculatorE2E.SumAndMaximum
+    Result: PASS
 
-╔═════════════════════════════════════════════════════════════════════════════╗
-║                                FastRPC Tests                                ║
-╚═════════════════════════════════════════════════════════════════════════════╝
+  TEST CalculatorE2E.EmptyInputsAreRejected
+    Result: PASS
 
-Unity test run 1 of 1
-[test_utils] DSP_LIBRARY_PATH=/usr/share;/usr/local/share
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  TEST  DspQueueCreate :: ValidDefaultParametersSucceeds                     │
-└─────────────────────────────────────────────────────────────────────────────┘
-.
-  Error codes : 0x00000000 (AEE_SUCCESS) ×2
-  Result      : ✔ PASS
+  TEST HapExampleE2E.FarfRuntimeLoggingCanBeConfigured
+    Result: PASS
 
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  TEST  DspQueueCreate :: SmallQueueSizesSucceed                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-.
-  Error codes : 0x00000000 (AEE_SUCCESS) ×2
-  Result      : ✔ PASS
-[... additional test output ...]
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  TEST  RemoteHeapSessionLifecycle :: CreateAudioStaticPDAndLoadSkel         │
-└─────────────────────────────────────────────────────────────────────────────┘
-.[remote-heap-feature] Initializing remote_heap feature on ADSP domain
-[remote-heap-feature] Stopping adsprpcd_audiopd.service to avoid audiopd attach contention
-[remote-heap-feature] Opening '":;./\createstaticpd:audiopd&_dom=adsp
-[remote-heap-feature] Opening URI: file:///libfastrpc_test_skel.so?fastrpc_test_skel_handle_invoke&_modver=1.0&_idlver=1.2.5&_dom=adsp
-[remote-heap-feature] ERROR: fastrpc_test_open failed: 0x8000042f ((unknown error))
-[remote-heap-feature] Restarting adsprpcd_audiopd.service
-/local/mnt/workspace/dhruv/fastrpc/test/base_test/test/feature/remote_heap/test_session_lifecycle.c:34:TEST(RemoteHeapSessionLifecycle, CreateAudioStaticPDAndLoadSkel):IGNORE: Audio static PD session not available - skipping
+END DOMAIN
+============================================================
 
-  Result      : ⊘ SKIP
------------------------
-127 Tests 2 Failures 10 Ignored
-FAIL
+DOMAIN SUMMARY
+Name: cdsp
+ID: 3
+Tests: 3
+Passed: 3
+Failed: 0
+Skipped: 0
+Result: PASS
 
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  TEST SUITE SUMMARY                                                         │
-├─────────────────────────────────────────────────────────────────────────────┤
-│  Total: 127   Passed: 115   Failed: 2   Skipped: 10                         │
-└─────────────────────────────────────────────────────────────────────────────┘
+============================================================
 
-  ✘  2 test(s) failed.
+OVERALL SUMMARY
+Tests: 3
+Passed: 3
+Failed: 0
+Skipped: 0
+Result: PASS
 ```
 
----
+## Test suites
 
-## Adding tests
+`fastrpc-base-test` runs three categories, in this order:
 
-### Add a new test case to an existing group
+| Category | Directory | Suites |
+|---|---|---|
+| `unit` | `test/unit/` | `dspqueue`: 111 cases over the CPU-side `dspqueue_*` API (create, close, export, read, write, peek, get-stat). |
+| `feature` | `test/feature/` | `dspqueue`: 6 cases covering echo, data-processing, and buffer-management flows against the DSP skel. |
+| `e2e` | `test/e2e/` | Calculator and HAP example flows. |
 
-1. Open `test/feature/user_heap/test_dsp_heap_stress.c`.
-2. Add a `TEST(DspHeapStress, MyNewCase) { ... }` block.
-3. Register it in `TEST_GROUP_RUNNER(DspHeapStress)` with
-   `RUN_TEST_CASE(DspHeapStress, MyNewCase)`.
-4. Optionally annotate with `TEST_CASE_TAGS(DspHeapStress, MyNewCase, "tag1", "tag2")`.
-5. Rebuild — no CMake changes needed.
+Each category is registered with `base_test_add_category()` in its
+`CMakeLists.txt`. Every direct child directory with an `all_tests.c` is a
+suite, and that file must define `run_<suite>_<category>_tests()`. Each
+dispatched test case needs `TEST_CASE_METADATA`, and per-test FastRPC setup
+belongs in `TEST_SETUP` (call `test_utils_setup_test()`).
 
-### Add a new test group to the `user_heap` suite
+The dspqueue feature suite drives three IDL methods in
+`idl/fastrpc_base_test.idl`, implemented in
+`idl/impl/fastrpc_base_test_imp.c`:
 
-1. Create `test/feature/user_heap/test_<name>.c` following the pattern of
-   `test_dsp_heap_stress.c`:
-   - `TEST_GROUP(<GroupName>)`
-   - `TEST_SETUP` / `TEST_TEAR_DOWN`
-   - One or more `TEST(<GroupName>, <CaseName>)` blocks
-   - `TEST_GROUP_RUNNER(<GroupName>)` calling each `RUN_TEST_CASE`
-2. In `test/feature/user_heap/all_tests.c`:
-   - Add `void TEST_<GroupName>_GROUP_RUNNER(void);` (no `extern` — see
-     [Linux kernel coding style](#linux-kernel-coding-style))
-   - Add `RUN_TEST_GROUP(<GroupName>);` inside `run_user_heap_feature_tests()`
-3. Rebuild — CMake picks up the new `test_*.c` automatically via
-   `CONFIGURE_DEPENDS` glob.
+- `dspqueue_start(dsp_queue_id)`: imports the CPU-created queue on the DSP
+  and registers the echo and byte-square packet handler.
+- `dspqueue_write_resp(message)`: writes a message from the DSP back to the
+  CPU.
+- `dspqueue_stop(process_time)`: closes the DSP-side queue and returns the
+  number of bytes processed by byte-square packets.
 
-### Add a new feature suite
+Unit cases are tagged `unit`, and feature cases are tagged `feature`. Both
+are also tagged `DspQueue` and `positive` or `negative`, so you can select
+them with `--any-tags` or `--all-tags`.
 
-1. Create `test/feature/<suite_name>/` containing:
-   - `all_tests.c` — defines `void run_<suite_name>_feature_tests(void)`
-   - One or more `test_*.c` files
-   - Any utility `*.c` / `*.h` files needed by the suite
-2. In `root_all_tests.c`:
-   - Add `void run_<suite_name>_feature_tests(void);` (no `extern` — see
-     [Linux kernel coding style](#linux-kernel-coding-style))
-   - Call it inside `run_all_tests()`
-3. In `test/feature/CMakeLists.txt`:
-   - Append `<suite_name>` to the `_feat_suites` list
-4. Rebuild.
+DspQueue is only available on CDSP cores, so every dspqueue case also carries
+`TEST_METADATA_CORES(TEST_CORE_CDSP)`. On other domains (ADSP, SDSP, GDSP, ...)
+these cases are reported as `SKIP` with `Reason: test requires a CDSP core`.
 
-### Add a new IDL method
+### Restricting a test to a DSP core
 
-1. Edit `idl/fastrpc_test.idl` — add the method declaration.
-2. Regenerate with QAIC (see [Step 2](#step-2--generate-idl-stubs-with-qaic)).
-3. Implement the method in `idl/impl/fastrpc_test_imp.c`.
-4. Rebuild.
-
----
-
-## Contributing — rules and policies
-
-### Code style
-
-- **Language standard:** C11 (`-std=c11`).  No compiler extensions
-  (`CMAKE_C_EXTENSIONS OFF`).
-- **Warnings are errors:** `-Wall -Wextra -Werror`.  Every new file must
-  compile cleanly with no warnings.
-- **Formatting is enforced by `.clang-format`.**  Run `clang-format -i` on
-  every changed `.c`/`.h` file before committing; CI treats a non-conforming
-  file as a build failure.  Key points from the config:
-  - **Indentation:** 4 spaces.  No tabs (`UseTab: Never`).
-  - **Line length:** 100 columns hard limit (`ColumnLimit: 100`).
-  - **Braces:** Linux style — the opening brace goes on its own line for
-    function bodies, but on the same line as `if`/`for`/`while`/`switch`/
-    `struct`/`enum`.  Single-statement bodies without braces are allowed
-    (`if (!c) return AEE_EBADPARM;`-style is reformatted to a line break,
-    not collapsed onto one line).
-  - **Pointers:** right-aligned (`int *result`, not `int* result` or
-    `int * result`).
-  - **`switch` statements:** every `case` gets its own line and its own
-    `break;` line — no collapsing multiple cases or case+break onto a
-    single line.
-  - **`#include` ordering:** within each block, includes are sorted
-    case-sensitively; local (`"..."`) headers before system (`<...>`)
-    headers, each block separated by a blank line.
-  - **No manual alignment** of trailing `=`, trailing comments, or struct
-    members — clang-format decides spacing; don't hand-pad columns.
-- **Naming:**
-  - Functions and variables: `lower_snake_case`
-  - Macros and constants: `UPPER_SNAKE_CASE`
-  - Test groups: `UpperCamelCase` (Unity convention)
-  - Test cases: `UpperCamelCase` (Unity convention)
-
-### Linux kernel coding style
-
-`base_test` follows the
-[Linux kernel coding style](https://docs.kernel.org/process/coding-style.html),
-with three deliberate exceptions:
-
-1. **Indentation:** 4 spaces, no tabs (kernel uses 8-column tabs) — enforced
-   by `.clang-format` (`IndentWidth: 4`, `UseTab: Never`).
-2. **Line length:** 100 columns (kernel prefers 80) — enforced by
-   `.clang-format` (`ColumnLimit: 100`).
-3. **Comments:** existing Doxygen-style tags (`@brief` / `@param` / `@return`
-   / `@file`) are retained rather than converted to kernel-doc format.
-4. **Struct/enum typedefs:** existing `typedef struct { ... } foo_t;` /
-   `typedef enum { ... } foo_t;` usage is retained as-is; new code may
-   continue to use this pattern rather than bare `struct foo` / `enum foo`.
-
-Everything else in the kernel doc applies as written:
-
-- **No `extern` keyword on function prototypes** — only on variables that
-  need external linkage.
-- **One declaration per line** — no multiple statements or multiple
-  assignments/declarations packed onto a single line.
-- **`goto` is permitted** for functions with multiple exit paths needing
-  common cleanup, using descriptive labels (`out_free_buffer:`,
-  `err_free_foo:`), never generic `err1:` / `err2:`.
-- **Brace placement, spacing, pointer alignment, and `switch`/`case`
-  formatting** are enforced via `.clang-format` (`BreakBeforeBraces: Linux`,
-  `PointerAlignment: Right`, `AllowShortCaseLabelsOnASingleLine: false`) —
-  see [Code style](#code-style) above.
-- **Naming stays `lower_snake_case`** for functions/variables (no camelCase,
-  no Hungarian notation) — already a documented rule above, now also
-  inherited from kernel style.
-
-### File headers
-
-Every new `.c` and `.h` file must begin with the SPDX licence header:
+`TEST_CASE_METADATA` accepts `TEST_METADATA_CORES(...)` alongside
+`TEST_METADATA_TAGS(...)` and `TEST_METADATA_DOMAINS(...)`. Cores are the
+`test_dsp_core_t` values from `utils/fastrpc_utils/test_domain.h`
+(`TEST_CORE_ADSP`, `TEST_CORE_MDSP`, `TEST_CORE_SDSP`, `TEST_CORE_CDSP`,
+`TEST_CORE_GDSP`); `test_domain_core_for()` maps a domain ID to its core, so
+`TEST_CORE_CDSP` matches both `cdsp` and `cdsp1`. If both domains and cores are
+given, a domain must match both lists.
 
 ```c
-// Copyright (c), Qualcomm Innovation Center, Inc. All rights reserved.
-// SPDX-License-Identifier: BSD-3-Clause
+TEST_CASE_METADATA(DspQueueCreate, ValidDefaultParametersSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_create")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 ```
 
-Every new `CMakeLists.txt` must begin with:
+## CLI reference
 
-```cmake
-# Copyright (c), Qualcomm Innovation Center, Inc. All rights reserved.
-# SPDX-License-Identifier: BSD-3-Clause
+```text
+fastrpc-base-test [options]
 ```
 
-### Test design rules
+| Option | Description |
+|---|---|
+| `-d DOMAIN` | Select a DSP domain; repeat to select multiple domains. |
+| `-u 0\|1` | Disable or enable unsigned-PD control (default: `1`). |
+| `-l tests\|groups\|tags` | List tests, groups, or tags and exit. |
+| `--list-tests` | List test cases and exit. |
+| `--list-groups` | List test groups and exit. |
+| `--list-tags` | List registered tags and exit. |
+| `--any-tags TAG` | Select a test matching at least one supplied tag; repeatable. |
+| `--all-tags TAG` | Select a test matching every supplied tag; repeatable. |
+| `-g GROUP` / `-G TEXT` | Select an exact group, or groups containing `TEXT`. |
+| `-n CASE` / `-N TEXT` | Select an exact case, or cases containing `TEXT`. |
+| `-r COUNT` | Repeat selected tests `COUNT` times. |
+| `-v` | Show passing-test output. |
+| `-s`, `--silent` | Hide passing-test output. |
+| `-h`, `--help` | Print help and exit. |
 
-- **One `TEST_GROUP` per file.**  Each `test_*.c` file defines exactly one
-  `TEST_GROUP` and its `TEST_GROUP_RUNNER`.
-- **Independent tests.**  Every test must be able to run in isolation.
-  `TEST_SETUP` opens a fresh DSP session; `TEST_TEAR_DOWN` closes it
-  unconditionally.  Tests must not share mutable state across cases.
-- **Always call `REPORT_ERROR_CODE(ret)`** immediately after any FastRPC API
-  call.  This records the return value for the consolidated test footer.
-- **Use `TEST_IGNORE_MESSAGE`** (not `TEST_FAIL`) when a DSP session cannot be
-  opened.  Hardware absence is not a test failure.
-- **Annotate every test case** with `TEST_CASE_TAGS` so tag-based filtering
-  works.  Minimum required tags: feature classification (e.g. `"feature"`),
-  polarity (`"positive"` or `"negative"`), and a functional tag
-  (e.g. `"dsp_heap_stress"`).
-- **No `printf` in `TEST_SETUP` / `TEST_TEAR_DOWN`** beyond the session open/
-  close lines already established.  Diagnostic output belongs in the test body.
-- **Elapsed time must be reported** for any test that calls a timed DSP method.
-  Use the `PRIu64` format specifier for `uint64_t` values.
+Examples:
 
-### IDL rules
+```sh
+# Run CDSP.
+./test/base_test/builddir/bin/fastrpc-base-test -d 3
 
-- **Do not edit `idl/generated/` by hand.**  All changes must go through
-  `fastrpc_test.idl` and be regenerated with QAIC.
-- **Bump `IDL_VERSION`** in `fastrpc_test.idl` whenever a method is added,
-  removed, or its signature changes.  The skel performs a version check at
-  `open()` time and returns `AEE_ESTUBSKELVERMISMATCH` on mismatch.
-- **DSP implementations** in `fastrpc_test_imp.c` must use only
-  `stdlib` / `string.h` / `math.h` / `clock_gettime()`.  No HAP or QuRT APIs.
+# Run only the named case twice.
+./test/base_test/builddir/bin/fastrpc-base-test \
+  -d 3 -g CalculatorE2E -n SumAndMaximum -r 2
 
-### CMake rules
+# Run only the dspqueue feature cases.
+./test/base_test/builddir/bin/fastrpc-base-test -d 3 --all-tags DspQueue --all-tags feature
 
-- **Do not add `include_directories()` or `add_compile_options()` at the
-  directory level.**  Use `target_*` commands exclusively so that flags are
-  scoped to the targets that need them.
-- **New suites** are registered by appending to `_feat_suites` in
-  `test/feature/CMakeLists.txt`.  No other CMake file needs to change.
-- **`CONFIGURE_DEPENDS`** is set on all `file(GLOB ...)` calls.  Adding or
-  removing a `test_*.c` file triggers an automatic CMake re-run on the next
-  build; no manual CMake invocation is needed.
-
-### Git hygiene
-
-- **Never commit build artefacts** (`builddir/`, `*.o`, `*.so`, `*.a`).
-- **Never commit the generated IDL files** if they were regenerated solely to
-  reformat whitespace.  Only commit `idl/generated/` changes that result from
-  a real IDL version bump.
-- **One logical change per commit.**  Separate test additions from
-  infrastructure changes.
-- **Commit message format:**
-
-  ```
-  component: short imperative summary (≤ 72 chars)
-
-  Optional body explaining why, not what.  Wrap at 72 columns.
-  ```
-
-  Examples:
-  ```
-  user_heap: add RapidCycles stress test
-  idl: bump IDL_VERSION to 1.2.5, add malloc_free_stress method
-  utils: remove csv reporting from base_test
-  ```
+# Inspect test metadata without opening a DSP session.
+./test/base_test/builddir/bin/fastrpc-base-test --list-tests
+```

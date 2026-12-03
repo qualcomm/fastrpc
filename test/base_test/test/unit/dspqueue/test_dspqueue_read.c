@@ -17,10 +17,11 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -44,7 +45,7 @@
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -69,16 +70,18 @@ TEST_SETUP(DspQueueRead)
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret;
-    ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
@@ -88,7 +91,7 @@ TEST_TEAR_DOWN(DspQueueRead)
 
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -110,7 +113,7 @@ static dspqueue_t create_test_queue(void)
     ret = dspqueue_create(g_test_config.domain_id, 0, QUEUE_SIZE_SMALL, QUEUE_SIZE_SMALL, NULL,
                           NULL, NULL, &queue);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
     }
     TEST_ASSERT_NOT_NULL(queue);
@@ -121,10 +124,10 @@ static dspqueue_t create_test_queue(void)
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_export must succeed");
     }
 
-    ret = fastrpc_test_dspqueue_start(g_fastrpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_fastrpc_handle, dsp_queue_id);
     if (ret != AEE_SUCCESS) {
         dspqueue_close(queue);
-        printf("[helper] dspqueue_start failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_start failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_start must succeed");
     }
 
@@ -139,14 +142,14 @@ static void close_test_queue(dspqueue_t queue)
     uint64_t process_time = 0;
     int ret;
 
-    ret = fastrpc_test_dspqueue_stop(g_fastrpc_handle, &process_time);
+    ret = fastrpc_base_test_dspqueue_stop(g_fastrpc_handle, &process_time);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_stop failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_stop failed: 0x%x\n", ret);
     }
 
     ret = dspqueue_close(queue);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_close failed: 0x%x\n", ret);
     }
     /* Small delay for cleanup */
     struct timespec ts = { 0, 50000000 }; /* 50ms */
@@ -159,7 +162,7 @@ static void close_test_queue(dspqueue_t queue)
 static int write_test_message(dspqueue_t queue, uint32_t value)
 {
     (void)queue;
-    return fastrpc_test_dspqueue_write_resp(g_fastrpc_handle, (const unsigned char *)&value,
+    return fastrpc_base_test_dspqueue_write_resp(g_fastrpc_handle, (const unsigned char *)&value,
                                             sizeof(value));
 }
 
@@ -187,8 +190,9 @@ TEST(DspQueueRead, ReadNoBlockFromEmptyQueueReturnsWouldBlock)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueRead, ReadNoBlockFromEmptyQueueReturnsWouldBlock, "DspQueue", "unit",
-               "negative", "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, ReadNoBlockFromEmptyQueueReturnsWouldBlock,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Peek at empty queue with noblock
@@ -209,71 +213,13 @@ TEST(DspQueueRead, PeekNoBlockFromEmptyQueueReturnsWouldBlock)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueRead, PeekNoBlockFromEmptyQueueReturnsWouldBlock, "DspQueue", "unit",
-               "negative", "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, PeekNoBlockFromEmptyQueueReturnsWouldBlock,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
 /* ========================================================================= */
-
-/**
- * Test: Read with NULL queue handle
- * Expected: Returns error or segfaults (caught by handler)
- * Type: negative
- */
-TEST(DspQueueRead, ReadWithNullQueueFails)
-{
-    uint32_t msg = 0;
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_read_noblock(NULL, &flags, 0, NULL, NULL, 4, &msg_len, (uint8_t *)&msg);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Read with NULL queue must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_read_noblock with NULL queue caused segfault - missing NULL check");
-}
-TEST_CASE_TAGS(DspQueueRead, ReadWithNullQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
-
-/**
- * Test: Read with NULL message buffer but non-zero max length
- * Expected: Returns AEE_EBADPARM
- * Type: negative
- */
-TEST(DspQueueRead, ReadWithNullMessageBufferFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret = AEE_SUCCESS;
-
-    /* Write a message first */
-    write_test_message(queue, 0x12345678);
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_read_noblock(queue, &flags, 0, NULL, NULL, 4, &msg_len, NULL);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(
-            AEE_SUCCESS, ret, "Read with NULL message buffer and non-zero length must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_read_noblock with NULL message buffer caused segfault");
-
-    /* Cleanup unconditionally — queue is still live if the call didn't segfault */
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueueRead, ReadWithNullMessageBufferFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
 
 /**
  * Test: Read with NULL flags pointer
@@ -306,159 +252,9 @@ TEST(DspQueueRead, ReadWithNullFlagsPointer)
     /* Cleanup unconditionally — queue is still live if the call didn't segfault */
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueRead, ReadWithNullFlagsPointer, "DspQueue", "unit", "negative",
-               "dspqueue_read");
-
-/**
- * Test: Read with NULL message length pointer
- * Expected: Returns AEE_EBADPARM
- * Type: negative
- */
-TEST(DspQueueRead, ReadWithNullMessageLengthPointerFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg = 0;
-    uint32_t flags = 0;
-    int ret = AEE_SUCCESS;
-
-    /* Write a message first */
-    write_test_message(queue, 0x12345678);
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_read_noblock(queue, &flags, 0, NULL, NULL, 4, NULL, (uint8_t *)&msg);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "Read with NULL message length pointer must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_read_noblock with NULL message length pointer caused segfault");
-
-    /* Cleanup unconditionally — queue is still live if the call didn't segfault */
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueueRead, ReadWithNullMessageLengthPointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
-
-/**
- * Test: Read with invalid queue handle (fabricated pointer)
- * Expected: Returns error or segfaults
- * Type: negative
- */
-TEST(DspQueueRead, ReadWithInvalidQueueHandleFails)
-{
-    dspqueue_t invalid_queue = (dspqueue_t)0xDEADBEEF;
-    uint32_t msg = 0;
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_read_noblock(invalid_queue, &flags, 0, NULL, NULL, 4, &msg_len,
-                                    (uint8_t *)&msg);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Read with invalid queue handle must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_read_noblock with invalid queue handle caused segfault");
-}
-TEST_CASE_TAGS(DspQueueRead, ReadWithInvalidQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
-
-/**
- * Test: Read with NULL buffer references but non-zero max count
- * Expected: Returns AEE_EBADPARM
- * Type: negative
- */
-TEST(DspQueueRead, ReadWithNullBufferReferencesButNonZeroMaxFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg = 0;
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    uint32_t num_bufs = 0;
-    int ret = AEE_SUCCESS;
-
-    /* Write a message first */
-    write_test_message(queue, 0x12345678);
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_read_noblock(queue, &flags, 2, &num_bufs, NULL, 4, &msg_len,
-                                    (uint8_t *)&msg);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "Read with NULL buffer array but non-zero max must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_read_noblock with NULL buffer array caused segfault");
-
-    /* Cleanup unconditionally — queue is still live if the call didn't segfault */
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueueRead, ReadWithNullBufferReferencesButNonZeroMaxFails, "DspQueue", "unit",
-               "negative", "dspqueue_read");
-
-/**
- * Test: Peek with NULL queue handle
- * Expected: Returns error or segfaults
- * Type: negative
- */
-TEST(DspQueueRead, PeekWithNullQueueFails)
-{
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(NULL, &flags, NULL, &msg_len);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Peek with NULL queue must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_peek_noblock with NULL queue caused segfault");
-}
-TEST_CASE_TAGS(DspQueueRead, PeekWithNullQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
-
-/**
- * Test: Peek with NULL message length pointer
- * Expected: Returns AEE_EBADPARM
- * Type: negative
- */
-TEST(DspQueueRead, PeekWithNullMessageLengthPointerFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t flags = 0;
-    int ret = AEE_SUCCESS;
-
-    /* Write a message first */
-    write_test_message(queue, 0x12345678);
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(queue, &flags, NULL, NULL);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "Peek with NULL message length pointer must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_EBADPARM, ret, "Should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_peek_noblock with NULL message length pointer caused segfault");
-
-    /* Cleanup unconditionally — queue is still live if the call didn't segfault */
-    close_test_queue(queue);
-}
-TEST_CASE_TAGS(DspQueueRead, PeekWithNullMessageLengthPointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, ReadWithNullFlagsPointer,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 3: Edge Cases and Boundary Conditions                            */
@@ -492,8 +288,9 @@ TEST(DspQueueRead, ReadWithZeroMaxMessageLength)
         (ret == AEE_SUCCESS) || (ret == AEE_EBADPARM) || (ret == AEE_EBUFFERTOOSMALL),
         "Read with zero max length should return SUCCESS, EBADPARM, or EBUFFERTOOSMALL");
 }
-TEST_CASE_TAGS(DspQueueRead, ReadWithZeroMaxMessageLength, "DspQueue", "unit", "positive",
-               "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, ReadWithZeroMaxMessageLength,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Read with timeout of zero (should return immediately)
@@ -529,76 +326,9 @@ TEST(DspQueueRead, ReadWithZeroTimeoutReturnsImmediately)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueRead, ReadWithZeroTimeoutReturnsImmediately, "DspQueue", "unit", "positive",
-               "dspqueue_read");
-
-/**
- * Test: Read after queue is closed
- * Expected: Returns error
- * Type: edge case
- */
-TEST(DspQueueRead, ReadAfterCloseQueueFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg = 0;
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-    /* stop+close properly so the DSP-side queue is released first;
-     * dspqueue_close alone returns AEE_EBADPARM while still imported */
-    close_test_queue(queue);
-
-    /* Try to read after close — queue memory is freed, may segfault */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_read_noblock(queue, &flags, 0, NULL, NULL, 4, &msg_len, (uint8_t *)&msg);
-        REPORT_ERROR_CODE(ret);
-
-        /*
-         * If the implementation returned 0x0 instead of failing, mark the
-         * test as failed.  No live queue exists at this point so there is
-         * nothing to clean up.
-         */
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Read after close must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_read_noblock after close caused segfault - queue memory freed");
-}
-TEST_CASE_TAGS(DspQueueRead, ReadAfterCloseQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
-
-/**
- * Test: Peek after queue is closed
- * Expected: Returns error
- * Type: edge case
- */
-TEST(DspQueueRead, PeekAfterCloseQueueFails)
-{
-    dspqueue_t queue = create_test_queue();
-    uint32_t msg_len = 0;
-    uint32_t flags = 0;
-    int ret;
-    /* stop+close properly so the DSP-side queue is released first */
-    close_test_queue(queue);
-
-    /* Try to peek after close — queue memory is freed, may segfault */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_peek_noblock(queue, &flags, NULL, &msg_len);
-        REPORT_ERROR_CODE(ret);
-
-        /*
-         * If the implementation returned 0x0 instead of failing, mark the
-         * test as failed.  No live queue exists at this point so there is
-         * nothing to clean up.
-         */
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret, "Peek after close must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END(
-        "dspqueue_peek_noblock after close caused segfault - queue memory freed");
-}
-TEST_CASE_TAGS(DspQueueRead, PeekAfterCloseQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, ReadWithZeroTimeoutReturnsImmediately,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Read with buffer array but zero max buffers
@@ -633,8 +363,9 @@ TEST(DspQueueRead, ReadWithBufferArrayButZeroMaxSucceeds)
                                     "Read with buffer array but zero max should succeed");
     TEST_ASSERT_EQUAL(0, num_bufs);
 }
-TEST_CASE_TAGS(DspQueueRead, ReadWithBufferArrayButZeroMaxSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, ReadWithBufferArrayButZeroMaxSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Read with excessive max buffer count
@@ -671,8 +402,9 @@ TEST(DspQueueRead, ReadWithExcessiveMaxBufferCount)
         (ret == AEE_SUCCESS) || (ret == AEE_EBADPARM),
         "Read with excessive max buffer count should return SUCCESS or EBADPARM");
 }
-TEST_CASE_TAGS(DspQueueRead, ReadWithExcessiveMaxBufferCount, "DspQueue", "unit", "negative",
-               "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, ReadWithExcessiveMaxBufferCount,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Blocking peek with timeout
@@ -706,8 +438,9 @@ TEST(DspQueueRead, PeekWithTimeoutOnEmptyQueueExpires)
 
     close_test_queue(queue);
 }
-TEST_CASE_TAGS(DspQueueRead, PeekWithTimeoutOnEmptyQueueExpires, "DspQueue", "unit", "negative",
-               "dspqueue_read");
+TEST_CASE_METADATA(DspQueueRead, PeekWithTimeoutOnEmptyQueueExpires,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "negative", "dspqueue_read")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -720,20 +453,11 @@ TEST_GROUP_RUNNER(DspQueueRead)
     RUN_TEST_CASE(DspQueueRead, PeekNoBlockFromEmptyQueueReturnsWouldBlock);
 
     /* Section 2: Negative Tests */
-    // RUN_TEST_CASE(DspQueueRead, ReadWithNullQueueFails);
-    // RUN_TEST_CASE(DspQueueRead, ReadWithNullMessageBufferFails);
     RUN_TEST_CASE(DspQueueRead, ReadWithNullFlagsPointer);
-    // RUN_TEST_CASE(DspQueueRead, ReadWithNullMessageLengthPointerFails);
-    // RUN_TEST_CASE(DspQueueRead, ReadWithInvalidQueueHandleFails);
-    // RUN_TEST_CASE(DspQueueRead, ReadWithNullBufferReferencesButNonZeroMaxFails);
-    // RUN_TEST_CASE(DspQueueRead, PeekWithNullQueueFails);
-    // RUN_TEST_CASE(DspQueueRead, PeekWithNullMessageLengthPointerFails);
 
     /* Section 3: Edge Cases */
     RUN_TEST_CASE(DspQueueRead, ReadWithZeroMaxMessageLength);
     RUN_TEST_CASE(DspQueueRead, ReadWithZeroTimeoutReturnsImmediately);
-    // RUN_TEST_CASE(DspQueueRead, ReadAfterCloseQueueFails);
-    // RUN_TEST_CASE(DspQueueRead, PeekAfterCloseQueueFails);
     RUN_TEST_CASE(DspQueueRead, ReadWithBufferArrayButZeroMaxSucceeds);
     RUN_TEST_CASE(DspQueueRead, ReadWithExcessiveMaxBufferCount);
     RUN_TEST_CASE(DspQueueRead, PeekWithTimeoutOnEmptyQueueExpires);

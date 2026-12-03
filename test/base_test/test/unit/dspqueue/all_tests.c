@@ -3,21 +3,19 @@
 
 /**
  * @file unit/dspqueue/all_tests.c
- * @brief Suite runner for the "dspqueue" unit test suite.
+ * @brief Suite manifest for the "dspqueue" unit test suite.
  *
- * Replaces the previously auto-generated gen_unit_dspqueue_all_tests.c.
- * This file is now static and checked into the repository.
+ * test/unit/CMakeLists.txt discovers this directory automatically and the
+ * generated unit dispatcher calls run_dspqueue_unit_tests().
  *
  * To add a new test group to this suite:
  *   1. Create unit/dspqueue/test_<name>.c with TEST_GROUP / TEST /
- *      TEST_SETUP / TEST_TEAR_DOWN / TEST_GROUP_RUNNER.
+ *      TEST_SETUP / TEST_TEAR_DOWN / TEST_GROUP_RUNNER and a
+ *      TEST_CASE_METADATA entry per test case.
  *   2. Add a forward declaration for TEST_<Name>_GROUP_RUNNER below.
- *   3. Add a RUN_TEST_GROUP(<Name>) call in run_dspqueue_tests().
- *   4. Add the new source file to the 'dspqueue' suite entry in
- *      unit/CMakeLists.txt.
+ *   3. Add a RUN_TEST_GROUP(<Name>) call in run_dspqueue_unit_tests().
  */
 
-#include "test_utils.h"
 #include "unity_fixture.h"
 
 /* ---- Group runner forward declarations ---------------------------------- */
@@ -34,13 +32,10 @@ void TEST_DspQueueGetStat_GROUP_RUNNER(void);
 /**
  * @brief Run all test groups in the "dspqueue" unit suite.
  *
- * Called by run_all_tests() in root_all_tests.c.
+ * Called by the generated unit category dispatcher.
  */
-void run_dspqueue_tests(void)
+void run_dspqueue_unit_tests(void)
 {
-    if (test_suite_setup("dspqueue") != 0)
-        return;
-
     RUN_TEST_GROUP(DspQueueCreate);
     RUN_TEST_GROUP(DspQueueClose);
     RUN_TEST_GROUP(DspQueueExport);

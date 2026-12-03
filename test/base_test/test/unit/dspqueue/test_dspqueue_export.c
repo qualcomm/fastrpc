@@ -18,12 +18,12 @@
 
 #include "AEEStdErr.h"
 #include "dspqueue.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
-#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -51,27 +51,6 @@
 /* Helper structures and variables                                           */
 /* ------------------------------------------------------------------------- */
 
-/** Callback context for testing */
-struct test_callback_context {
-    int packet_callback_count;
-    int error_callback_count;
-    dspqueue_t last_queue;
-    AEEResult last_error;
-    pthread_mutex_t mutex;
-    int export_completed;
-};
-
-/** Global callback context */
-static struct test_callback_context g_callback_ctx;
-
-/** Thread argument structure for concurrent export tests */
-struct export_thread_arg {
-    dspqueue_t queue;
-    uint64_t queue_id;
-    int result;
-    int thread_id;
-};
-
 /**
  * DSP session handle — opened in TEST_SETUP to spawn the DSP PD.
  *
@@ -80,7 +59,7 @@ struct export_thread_arg {
  * memory buffers into the DSP PD.  Without a live PD that call returns
  * AEE_ENOTINITIALIZED (0x6B), which propagates back to the caller.
  *
- * Opening libfastrpc_test_skel.so via fastrpc_test_open() is what
+ * Opening libfastrpc_base_test_skel.so via fastrpc_base_test_open() is what
  * triggers PD creation.  The handle is kept open for the duration of
  * each test and closed in TEST_TEAR_DOWN.  dspqueue_create() reuses
  * the same PD session — it does not open a second concurrent session.
@@ -99,17 +78,6 @@ TEST_GROUP(DspQueueExport);
 
 TEST_SETUP(DspQueueExport)
 {
-    /* Initialize callback context with mutex for thread safety */
-    memset(&g_callback_ctx, 0, sizeof(g_callback_ctx));
-    g_callback_ctx.packet_callback_count = 0;
-    g_callback_ctx.error_callback_count = 0;
-    g_callback_ctx.last_queue = NULL;
-    g_callback_ctx.last_error = AEE_SUCCESS;
-    g_callback_ctx.export_completed = 0;
-
-    /* Initialize mutex to prevent deadlocks */
-    pthread_mutex_init(&g_callback_ctx.mutex, NULL);
-
     /* Install signal handler for segfault detection */
     test_utils_install_segfault_handler();
 
@@ -117,30 +85,26 @@ TEST_SETUP(DspQueueExport)
      * Spawn the DSP PD before any dspqueue_create() call.
      *
      * On mainline the driver does not auto-create a PD session.
-     * fastrpc_test_open() triggers PD creation; without it
+     * fastrpc_base_test_open() triggers PD creation; without it
      * dspqueue_create() returns AEE_ENOTINITIALIZED (0x6B).
      */
-    char uri[512];
-    test_utils_domain_uri(uri, sizeof(uri));
-    int ret = fastrpc_test_open(uri, &g_fastrpc_handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+    int ret = test_utils_setup_test();
+    if (ret == AEE_SUCCESS && test_utils_domain_uri(uri, sizeof(uri)) != 0)
+        ret = AEE_EBADDOMAIN;
+    if (ret == AEE_SUCCESS)
+        ret = fastrpc_base_test_open(uri, &g_fastrpc_handle);
     if (ret != AEE_SUCCESS) {
         TEST_FAIL_MESSAGE(
-            "TEST_SETUP: fastrpc_test_open failed - check skel path, ISA version, and unsigned PD");
+            "TEST_SETUP: FastRPC setup or fastrpc_base_test_open failed - check skel path, ISA version, and unsigned PD");
     }
 }
 
 TEST_TEAR_DOWN(DspQueueExport)
 {
-    /* Cleanup callback context - ensure mutex is unlocked before destroying */
-    int lock_result = pthread_mutex_trylock(&g_callback_ctx.mutex);
-    if (lock_result == 0) {
-        pthread_mutex_unlock(&g_callback_ctx.mutex);
-    }
-    pthread_mutex_destroy(&g_callback_ctx.mutex);
-
     /* Close the DSP session opened in TEST_SETUP */
     if (g_fastrpc_handle != INVALID_HANDLE) {
-        fastrpc_test_close(g_fastrpc_handle);
+        fastrpc_base_test_close(g_fastrpc_handle);
         g_fastrpc_handle = INVALID_HANDLE;
     }
 }
@@ -148,42 +112,6 @@ TEST_TEAR_DOWN(DspQueueExport)
 /* ------------------------------------------------------------------------- */
 /* Helper functions                                                           */
 /* ------------------------------------------------------------------------- */
-
-/**
- * @brief Test packet callback function with thread-safe access
- */
-static void test_packet_callback(dspqueue_t queue, AEEResult error, void *context)
-{
-    struct test_callback_context *ctx = (struct test_callback_context *)context;
-    if (ctx) {
-        /* Use trylock to prevent deadlock in callback */
-        int lock_result = pthread_mutex_trylock(&ctx->mutex);
-        if (lock_result == 0) {
-            ctx->packet_callback_count++;
-            ctx->last_queue = queue;
-            ctx->last_error = error;
-            pthread_mutex_unlock(&ctx->mutex);
-        }
-    }
-}
-
-/**
- * @brief Test error callback function with thread-safe access
- */
-static void test_error_callback(dspqueue_t queue, AEEResult error, void *context)
-{
-    struct test_callback_context *ctx = (struct test_callback_context *)context;
-    if (ctx) {
-        /* Use trylock to prevent deadlock in callback */
-        int lock_result = pthread_mutex_trylock(&ctx->mutex);
-        if (lock_result == 0) {
-            ctx->error_callback_count++;
-            ctx->last_queue = queue;
-            ctx->last_error = error;
-            pthread_mutex_unlock(&ctx->mutex);
-        }
-    }
-}
 
 /**
  * @brief Helper to create a queue with default parameters
@@ -202,28 +130,8 @@ static dspqueue_t create_default_queue_or_fail(void)
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_create failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create must succeed");
-    }
-
-    TEST_ASSERT_NOT_NULL_MESSAGE(queue, "Queue handle should not be NULL");
-    return queue;
-}
-
-/**
- * @brief Helper to create a queue with callbacks
- */
-static dspqueue_t create_queue_with_callbacks_or_fail(void)
-{
-    dspqueue_t queue = NULL;
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback,
-                              test_error_callback, &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-
-    if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create with callbacks failed: 0x%x (%s)\n", ret,
-               test_utils_err_str(ret));
-        TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create with callbacks must succeed");
     }
 
     TEST_ASSERT_NOT_NULL_MESSAGE(queue, "Queue handle should not be NULL");
@@ -241,8 +149,7 @@ static dspqueue_t create_queue_with_sizes_or_fail(uint32_t req_size, uint32_t re
     REPORT_ERROR_CODE(ret);
 
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_create with sizes failed: 0x%x (%s)\n", ret,
-               test_utils_err_str(ret));
+        printf("[helper] dspqueue_create with sizes failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("Prerequisite: dspqueue_create with sizes must succeed");
     }
 
@@ -258,7 +165,7 @@ static void close_queue_or_fail(dspqueue_t queue)
     int ret = dspqueue_close(queue);
     REPORT_ERROR_CODE(ret);
     if (ret != AEE_SUCCESS) {
-        printf("[helper] dspqueue_close failed: 0x%x (%s)\n", ret, test_utils_err_str(ret));
+        printf("[helper] dspqueue_close failed: 0x%x\n", ret);
         TEST_FAIL_MESSAGE("dspqueue_close should succeed");
     }
     /* Small delay to allow cleanup to complete */
@@ -298,8 +205,9 @@ TEST(DspQueueExport, ExportDefaultQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportDefaultQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportDefaultQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with small queue sizes
@@ -320,8 +228,9 @@ TEST(DspQueueExport, ExportSmallQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportSmallQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportSmallQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with medium queue sizes
@@ -342,8 +251,9 @@ TEST(DspQueueExport, ExportMediumQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportMediumQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportMediumQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with large queue sizes
@@ -364,8 +274,9 @@ TEST(DspQueueExport, ExportLargeQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportLargeQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportLargeQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with asymmetric queue sizes
@@ -386,88 +297,9 @@ TEST(DspQueueExport, ExportAsymmetricQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportAsymmetricQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
-
-/**
- * Test: Export a queue with packet callback
- * Expected: Returns AEE_SUCCESS, callback thread unaffected
- * Type: positive
- */
-TEST(DspQueueExport, ExportQueueWithPacketCallbackSucceeds)
-{
-    dspqueue_t queue = NULL;
-    uint64_t queue_id = 0;
-
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, test_packet_callback, NULL,
-                              &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    TEST_ASSERT_NOT_NULL(queue);
-
-    ret = dspqueue_export(queue, &queue_id);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(
-        AEE_SUCCESS, ret, "dspqueue_export should succeed for queue with packet callback");
-    verify_queue_id_valid(queue_id);
-
-    close_queue_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueExport, ExportQueueWithPacketCallbackSucceeds, "DspQueue", "unit",
-               "positive", "dspqueue_export");
-
-/**
- * Test: Export a queue with error callback
- * Expected: Returns AEE_SUCCESS
- * Type: positive
- */
-TEST(DspQueueExport, ExportQueueWithErrorCallbackSucceeds)
-{
-    dspqueue_t queue = NULL;
-    uint64_t queue_id = 0;
-
-    int ret = dspqueue_create(g_test_config.domain_id, 0, 0, 0, NULL, test_error_callback,
-                              &g_callback_ctx, &queue);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    TEST_ASSERT_NOT_NULL(queue);
-
-    ret = dspqueue_export(queue, &queue_id);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_export should succeed for queue with error callback");
-    verify_queue_id_valid(queue_id);
-
-    close_queue_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueExport, ExportQueueWithErrorCallbackSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
-
-/**
- * Test: Export a queue with both packet and error callbacks
- * Expected: Returns AEE_SUCCESS, both callbacks remain functional
- * Type: positive
- */
-TEST(DspQueueExport, ExportQueueWithBothCallbacksSucceeds)
-{
-    dspqueue_t queue = create_queue_with_callbacks_or_fail();
-    uint64_t queue_id = 0;
-
-    int ret = dspqueue_export(queue, &queue_id);
-    REPORT_ERROR_CODE(ret);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_export should succeed for queue with both callbacks");
-    verify_queue_id_valid(queue_id);
-
-    close_queue_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueExport, ExportQueueWithBothCallbacksSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportAsymmetricQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue on CDSP domain explicitly
@@ -494,8 +326,9 @@ TEST(DspQueueExport, ExportCdspDomainQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportCdspDomainQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportCdspDomainQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue with maximum valid queue size
@@ -517,8 +350,9 @@ TEST(DspQueueExport, ExportMaximumSizeQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportMaximumSizeQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportMaximumSizeQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export a queue immediately after creation (no operations)
@@ -546,159 +380,13 @@ TEST(DspQueueExport, ExportImmediatelyAfterCreateSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportImmediatelyAfterCreateSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportImmediatelyAfterCreateSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 2: Negative Tests - Invalid Parameters                           */
 /* ========================================================================= */
-
-/**
- * Test: Call dspqueue_export with NULL queue handle
- * Expected: Returns AEE_EBADPARM (or catches segfault as failure)
- * Type: negative
- */
-TEST(DspQueueExport, NullQueueHandleFails)
-{
-    uint64_t queue_id = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_export(NULL, &queue_id);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_export with NULL queue handle must fail");
-        /* If we get here without segfault, check for proper error code */
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(
-            AEE_EBADPARM, ret, "dspqueue_export with NULL queue handle should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_export with NULL queue handle caused segfault - "
-                                   "missing NULL check in implementation");
-}
-TEST_CASE_TAGS(DspQueueExport, NullQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_export");
-
-/**
- * Test: Call dspqueue_export with NULL queue_id pointer
- * Expected: Returns AEE_EBADPARM (or catches segfault as failure)
- * Type: negative
- */
-TEST(DspQueueExport, NullQueueIdPointerFails)
-{
-    dspqueue_t queue = create_default_queue_or_fail();
-    int ret = AEE_SUCCESS;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_export(queue, NULL);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_export with NULL queue_id pointer must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(
-            AEE_EBADPARM, ret,
-            "dspqueue_export with NULL queue_id pointer should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_export with NULL queue_id pointer caused segfault - "
-                                   "missing NULL check in implementation");
-
-    /*
-     * Cleanup BEFORE assertion result is used: the NULL-pointer call is
-     * expected to fail and leave the queue live.  Close it unconditionally
-     * so that a longjmp from the segfault handler cannot skip cleanup.
-     * If the call unexpectedly returned 0x0 the queue is still valid and
-     * must be closed to avoid a resource leak.
-     */
-    close_queue_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueExport, NullQueueIdPointerFails, "DspQueue", "unit", "negative",
-               "dspqueue_export");
-
-/**
- * Test: Call dspqueue_export with both NULL parameters
- * Expected: Returns AEE_EBADPARM (or catches segfault as failure)
- * Type: negative
- */
-TEST(DspQueueExport, BothParametersNullFails)
-{
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_export(NULL, NULL);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_export with both NULL parameters must fail");
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(
-            AEE_EBADPARM, ret,
-            "dspqueue_export with both NULL parameters should return AEE_EBADPARM");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_export with both NULL parameters caused segfault - "
-                                   "missing NULL check in implementation");
-}
-TEST_CASE_TAGS(DspQueueExport, BothParametersNullFails, "DspQueue", "unit", "negative",
-               "dspqueue_export");
-
-/**
- * Test: Call dspqueue_export with an invalid (fabricated) queue handle
- * Expected: Returns error (or catches segfault as failure)
- * Type: negative
- */
-TEST(DspQueueExport, InvalidQueueHandleFails)
-{
-    /* Create an invalid queue handle (non-NULL but invalid pointer) */
-    dspqueue_t invalid_queue = (dspqueue_t)0xDEADBEEF;
-    uint64_t queue_id = 0;
-    int ret;
-
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_export(invalid_queue, &queue_id);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_export with invalid queue handle must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_export with invalid queue handle caused segfault - "
-                                   "missing validation in implementation");
-}
-TEST_CASE_TAGS(DspQueueExport, InvalidQueueHandleFails, "DspQueue", "unit", "negative",
-               "dspqueue_export");
-
-/**
- * Test: Call dspqueue_export on a closed queue
- * Expected: Returns error (or catches segfault as failure)
- * Type: negative
- */
-TEST(DspQueueExport, ExportClosedQueueFails)
-{
-    dspqueue_t queue = create_default_queue_or_fail();
-    uint64_t queue_id = 0;
-    int ret;
-
-    /* Close the queue first */
-    ret = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-
-    /* Attempt to export the closed queue - this uses freed memory */
-    TEST_UTILS_EXPECT_SEGFAULT_BEGIN()
-    {
-        ret = dspqueue_export(queue, &queue_id);
-        REPORT_ERROR_CODE(ret);
-
-        TEST_ASSERT_NOT_EQUAL_MESSAGE(AEE_SUCCESS, ret,
-                                      "dspqueue_export on closed queue must fail");
-    }
-    TEST_UTILS_EXPECT_SEGFAULT_END("dspqueue_export on closed queue caused segfault - queue memory "
-                                   "was freed, implementation should handle this gracefully or "
-                                   "document that queue handles must not be used after close");
-}
-TEST_CASE_TAGS(DspQueueExport, ExportClosedQueueFails, "DspQueue", "unit", "negative",
-               "dspqueue_export");
 
 /* ========================================================================= */
 /* Section 3: Queue ID Uniqueness and Generation                            */
@@ -740,54 +428,9 @@ TEST(DspQueueExport, MultipleExportsGenerateUniqueIds)
         close_queue_or_fail(queues[i]);
     }
 }
-TEST_CASE_TAGS(DspQueueExport, MultipleExportsGenerateUniqueIds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
-
-/**
- * Test: Export queue, close it, create new queue, export again
- * Expected: New queue gets different queue ID
- * Type: uniqueness verification
- */
-TEST(DspQueueExport, QueueIdChangesAfterRecreate)
-{
-    dspqueue_t queue1, queue2;
-    uint64_t queue_id1 = 0, queue_id2 = 0;
-    int ret;
-
-    /* Create and export first queue */
-    queue1 = create_default_queue_or_fail();
-    ret = dspqueue_export(queue1, &queue_id1);
-    REPORT_ERROR_CODE(ret);
-    if (ret != AEE_SUCCESS) {
-        close_queue_or_fail(queue1);
-        TEST_FAIL_MESSAGE("dspqueue_export of first queue should succeed");
-        return;
-    }
-    verify_queue_id_valid(queue_id1);
-
-    /* Close first queue */
-    close_queue_or_fail(queue1);
-
-    /* Create and export second queue */
-    queue2 = create_default_queue_or_fail();
-    ret = dspqueue_export(queue2, &queue_id2);
-    REPORT_ERROR_CODE(ret);
-
-    /*
-     * Cleanup BEFORE assertion: close queue2 unconditionally so that a
-     * longjmp from the assertion below cannot skip the cleanup and leave
-     * a dangling queue or a resource leak.
-     */
-    close_queue_or_fail(queue2);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_export of second queue should succeed");
-    verify_queue_id_valid(queue_id2);
-    TEST_ASSERT_NOT_EQUAL_MESSAGE(queue_id1, queue_id2,
-                                  "Queue IDs should be different for different queue instances");
-}
-TEST_CASE_TAGS(DspQueueExport, QueueIdChangesAfterRecreate, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, MultipleExportsGenerateUniqueIds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Verify queue_id is non-zero for all valid exports
@@ -813,8 +456,9 @@ TEST(DspQueueExport, QueueIdAlwaysNonZero)
         close_queue_or_fail(queue);
     }
 }
-TEST_CASE_TAGS(DspQueueExport, QueueIdAlwaysNonZero, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, QueueIdAlwaysNonZero,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 4: Edge Cases and Boundary Conditions                            */
@@ -850,8 +494,9 @@ TEST(DspQueueExport, MultipleExportsOfSameQueue)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, MultipleExportsOfSameQueue, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, MultipleExportsOfSameQueue,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export queue with minimum valid size (page boundary)
@@ -872,8 +517,9 @@ TEST(DspQueueExport, ExportMinimumSizeQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportMinimumSizeQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportMinimumSizeQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export queue created with default domain (-1)
@@ -902,8 +548,9 @@ TEST(DspQueueExport, ExportDefaultDomainQueueSucceeds)
 
     close_queue_or_fail(queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportDefaultDomainQueueSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportDefaultDomainQueueSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export queue after creating and closing many others
@@ -943,8 +590,9 @@ TEST(DspQueueExport, ExportAfterManyOperationsSucceeds)
 
     close_queue_or_fail(final_queue);
 }
-TEST_CASE_TAGS(DspQueueExport, ExportAfterManyOperationsSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ExportAfterManyOperationsSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 5: State Verification                                            */
@@ -972,34 +620,9 @@ TEST(DspQueueExport, QueueUsableAfterExport)
     REPORT_ERROR_CODE(ret2);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret2, "Queue should be closable after export");
 }
-TEST_CASE_TAGS(DspQueueExport, QueueUsableAfterExport, "DspQueue", "unit", "positive",
-               "dspqueue_export");
-
-/**
- * Test: Export queue with callbacks and verify callbacks remain functional
- * Expected: Callbacks can still be invoked after export (if triggered)
- * Type: state verification
- */
-TEST(DspQueueExport, CallbacksRemainFunctionalAfterExport)
-{
-    dspqueue_t queue = create_queue_with_callbacks_or_fail();
-    uint64_t queue_id = 0;
-    int ret;
-
-    /* Export the queue */
-    ret = dspqueue_export(queue, &queue_id);
-    REPORT_ERROR_CODE(ret);
-    TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
-    verify_queue_id_valid(queue_id);
-
-    /* Verify queue can still be closed (callbacks should be cleaned up) */
-    int ret2 = dspqueue_close(queue);
-    REPORT_ERROR_CODE(ret2);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret2,
-                                    "Queue with callbacks should be closable after export");
-}
-TEST_CASE_TAGS(DspQueueExport, CallbacksRemainFunctionalAfterExport, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, QueueUsableAfterExport,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export multiple queues in sequence and verify all remain valid
@@ -1032,171 +655,13 @@ TEST(DspQueueExport, MultipleExportedQueuesRemainIndependent)
                                         "Each exported queue should close independently");
     }
 }
-TEST_CASE_TAGS(DspQueueExport, MultipleExportedQueuesRemainIndependent, "DspQueue", "unit",
-               "positive", "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, MultipleExportedQueuesRemainIndependent,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Section 6: Thread Safety Tests                                           */
 /* ========================================================================= */
-
-/**
- * @brief Thread function for concurrent export test
- */
-static void *export_thread_func(void *arg)
-{
-    struct export_thread_arg *targ = (struct export_thread_arg *)arg;
-
-    /* Small delay to increase chance of concurrent execution */
-    struct timespec ts = { 0, 10000000 * targ->thread_id }; /* 10ms * thread_id */
-    nanosleep(&ts, NULL);
-
-    targ->result = dspqueue_export(targ->queue, &targ->queue_id);
-
-    return NULL;
-}
-
-/**
- * Test: Export different queues from multiple threads concurrently
- * Expected: All exports succeed with unique queue IDs
- * Type: thread safety
- */
-TEST(DspQueueExport, ConcurrentExportsDifferentQueuesSucceed)
-{
-    enum { NUM_THREADS = 3 };
-    pthread_t threads[NUM_THREADS];
-    struct export_thread_arg args[NUM_THREADS];
-    int i;
-
-    /* Create queues and prepare thread arguments */
-    for (i = 0; i < NUM_THREADS; i++) {
-        args[i].queue = create_default_queue_or_fail();
-        args[i].queue_id = 0;
-        args[i].result = -1;
-        args[i].thread_id = i;
-    }
-
-    /* Launch threads to export queues concurrently */
-    for (i = 0; i < NUM_THREADS; i++) {
-        int ret = pthread_create(&threads[i], NULL, export_thread_func, &args[i]);
-        REPORT_ERROR_CODE(ret);
-        TEST_ASSERT_EQUAL_MESSAGE(0, ret, "Thread creation should succeed");
-    }
-
-    /* Wait for all threads to complete */
-    for (i = 0; i < NUM_THREADS; i++) {
-        pthread_join(threads[i], NULL);
-    }
-
-    /* Verify all exports succeeded */
-    for (i = 0; i < NUM_THREADS; i++) {
-        TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, args[i].result,
-                                        "Each concurrent export should succeed");
-        verify_queue_id_valid(args[i].queue_id);
-    }
-
-    /* Verify all queue IDs are unique */
-    for (i = 0; i < NUM_THREADS; i++) {
-        for (int j = i + 1; j < NUM_THREADS; j++) {
-            TEST_ASSERT_NOT_EQUAL_MESSAGE(args[i].queue_id, args[j].queue_id,
-                                          "Each concurrent export should generate unique queue ID");
-        }
-    }
-
-    /* Close all queues */
-    for (i = 0; i < NUM_THREADS; i++) {
-        close_queue_or_fail(args[i].queue);
-    }
-}
-TEST_CASE_TAGS(DspQueueExport, ConcurrentExportsDifferentQueuesSucceed, "DspQueue", "unit",
-               "positive", "dspqueue_export");
-
-/**
- * Test: Attempt to export the same queue from multiple threads
- * Expected: Exports handled gracefully (first succeeds, others may succeed with same ID or fail)
- * Type: thread safety
- */
-TEST(DspQueueExport, ConcurrentExportsSameQueueHandled)
-{
-    enum { NUM_THREADS = 3 };
-    pthread_t threads[NUM_THREADS];
-    struct export_thread_arg args[NUM_THREADS];
-    dspqueue_t queue = create_default_queue_or_fail();
-    int i;
-    int success_count = 0;
-    uint64_t first_queue_id = 0;
-
-    /* Prepare thread arguments - all point to same queue */
-    for (i = 0; i < NUM_THREADS; i++) {
-        args[i].queue = queue;
-        args[i].queue_id = 0;
-        args[i].result = -1;
-        args[i].thread_id = i;
-    }
-
-    /* Launch threads to export same queue concurrently */
-    for (i = 0; i < NUM_THREADS; i++) {
-        int ret = pthread_create(&threads[i], NULL, export_thread_func, &args[i]);
-        REPORT_ERROR_CODE(ret);
-        TEST_ASSERT_EQUAL_MESSAGE(0, ret, "Thread creation should succeed");
-    }
-
-    /* Wait for all threads to complete */
-    for (i = 0; i < NUM_THREADS; i++) {
-        pthread_join(threads[i], NULL);
-    }
-
-    /* Count successful exports and verify queue IDs */
-    for (i = 0; i < NUM_THREADS; i++) {
-        if (args[i].result == AEE_SUCCESS) {
-            success_count++;
-            if (first_queue_id == 0) {
-                first_queue_id = args[i].queue_id;
-            } else {
-                /* If multiple exports succeed, they should return same queue ID */
-                TEST_ASSERT_EQUAL_MESSAGE(
-                    first_queue_id, args[i].queue_id,
-                    "Multiple exports of same queue should return same queue ID");
-            }
-        }
-    }
-
-    /* At least one export should succeed */
-    TEST_ASSERT_GREATER_THAN_MESSAGE(0, success_count,
-                                     "At least one concurrent export should succeed");
-
-    close_queue_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueExport, ConcurrentExportsSameQueueHandled, "DspQueue", "unit", "positive",
-               "dspqueue_export");
-
-/**
- * Test: Export queues while callbacks are registered (no actual callback invocation)
- * Expected: Export succeeds without deadlock
- * Type: thread safety
- */
-TEST(DspQueueExport, ExportWithCallbacksNoDeadlock)
-{
-    dspqueue_t queue = create_queue_with_callbacks_or_fail();
-    uint64_t queue_id = 0;
-
-    /* Lock mutex before export to test for potential deadlock */
-    pthread_mutex_lock(&g_callback_ctx.mutex);
-
-    /* Export should not deadlock even with mutex held */
-    int ret;
-    ret = dspqueue_export(queue, &queue_id);
-    REPORT_ERROR_CODE(ret);
-
-    pthread_mutex_unlock(&g_callback_ctx.mutex);
-
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
-                                    "dspqueue_export should succeed without deadlock");
-    verify_queue_id_valid(queue_id);
-
-    close_queue_or_fail(queue);
-}
-TEST_CASE_TAGS(DspQueueExport, ExportWithCallbacksNoDeadlock, "DspQueue", "unit", "positive",
-               "dspqueue_export");
 
 /* ========================================================================= */
 /* Section 7: Resource Management and Lifecycle                             */
@@ -1228,8 +693,9 @@ TEST(DspQueueExport, ProperLifecycleSequenceSucceeds)
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret,
                                     "Complete lifecycle (create->export->close) should succeed");
 }
-TEST_CASE_TAGS(DspQueueExport, ProperLifecycleSequenceSucceeds, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, ProperLifecycleSequenceSucceeds,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Export multiple queues and close them in different orders
@@ -1262,8 +728,9 @@ TEST(DspQueueExport, CloseOrderIndependentAfterExport)
             AEE_SUCCESS, ret, "Queues should close successfully in any order after export");
     }
 }
-TEST_CASE_TAGS(DspQueueExport, CloseOrderIndependentAfterExport, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, CloseOrderIndependentAfterExport,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /**
  * Test: Stress test - create, export, and close many queues
@@ -1289,8 +756,9 @@ TEST(DspQueueExport, StressTestManyExports)
         close_queue_or_fail(queue);
     }
 }
-TEST_CASE_TAGS(DspQueueExport, StressTestManyExports, "DspQueue", "unit", "positive",
-               "dspqueue_export");
+TEST_CASE_METADATA(DspQueueExport, StressTestManyExports,
+                   TEST_METADATA_TAGS("DspQueue", "unit", "positive", "dspqueue_export")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ========================================================================= */
 /* Group runner                                                              */
@@ -1309,44 +777,25 @@ TEST_GROUP_RUNNER(DspQueueExport)
     RUN_TEST_CASE(DspQueueExport, ExportMediumQueueSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportLargeQueueSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportAsymmetricQueueSucceeds);
-    /* Callback tests disabled due to race conditions in cleanup */
-    // RUN_TEST_CASE(DspQueueExport, ExportQueueWithPacketCallbackSucceeds);
-    // RUN_TEST_CASE(DspQueueExport, ExportQueueWithErrorCallbackSucceeds);
-    // RUN_TEST_CASE(DspQueueExport, ExportQueueWithBothCallbacksSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportCdspDomainQueueSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportMaximumSizeQueueSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportImmediatelyAfterCreateSucceeds);
 
-    /* Section 2: Negative Tests */
-    // RUN_TEST_CASE(DspQueueExport, NullQueueHandleFails);
-    // RUN_TEST_CASE(DspQueueExport, NullQueueIdPointerFails);
-    // RUN_TEST_CASE(DspQueueExport, BothParametersNullFails);
-    // RUN_TEST_CASE(DspQueueExport, InvalidQueueHandleFails);
-    // RUN_TEST_CASE(DspQueueExport, ExportClosedQueueFails);
-
-    /* Section 3: Queue ID Uniqueness */
+    /* Section 2: Queue ID Uniqueness */
     RUN_TEST_CASE(DspQueueExport, MultipleExportsGenerateUniqueIds);
-    // RUN_TEST_CASE(DspQueueExport, QueueIdChangesAfterRecreate);
     RUN_TEST_CASE(DspQueueExport, QueueIdAlwaysNonZero);
 
-    /* Section 4: Edge Cases */
+    /* Section 3: Edge Cases */
     RUN_TEST_CASE(DspQueueExport, MultipleExportsOfSameQueue);
     RUN_TEST_CASE(DspQueueExport, ExportMinimumSizeQueueSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportDefaultDomainQueueSucceeds);
     RUN_TEST_CASE(DspQueueExport, ExportAfterManyOperationsSucceeds);
 
-    /* Section 5: State Verification */
+    /* Section 4: State Verification */
     RUN_TEST_CASE(DspQueueExport, QueueUsableAfterExport);
-    /* CallbacksRemainFunctionalAfterExport disabled - uses callbacks */
-    // RUN_TEST_CASE(DspQueueExport, CallbacksRemainFunctionalAfterExport);
     RUN_TEST_CASE(DspQueueExport, MultipleExportedQueuesRemainIndependent);
 
-    /* Section 6: Thread Safety - all disabled due to callback/threading issues */
-    // RUN_TEST_CASE(DspQueueExport, ConcurrentExportsDifferentQueuesSucceed);
-    // RUN_TEST_CASE(DspQueueExport, ConcurrentExportsSameQueueHandled);
-    // RUN_TEST_CASE(DspQueueExport, ExportWithCallbacksNoDeadlock);
-
-    /* Section 7: Resource Management */
+    /* Section 5: Resource Management */
     RUN_TEST_CASE(DspQueueExport, ProperLifecycleSequenceSucceeds);
     RUN_TEST_CASE(DspQueueExport, CloseOrderIndependentAfterExport);
     RUN_TEST_CASE(DspQueueExport, StressTestManyExports);

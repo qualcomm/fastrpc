@@ -10,7 +10,7 @@
 #define DSPQUEUE_FEATURE_UTILS_H
 
 #include "AEEStdErr.h"
-#include "fastrpc_test.h"
+#include "fastrpc_base_test.h"
 #include "remote.h"
 #include "test_utils.h"
 #include <stdio.h>
@@ -26,15 +26,15 @@ extern "C" {
  * for the lifetime of the test group.  It serves two purposes:
  *
  *   1. Spawning the DSP PD.  On mainline the driver does not auto-create a
- *      PD session; remote_handle64_open() (called by fastrpc_test_open()) is
+ *      PD session; remote_handle64_open() (called by fastrpc_base_test_open()) is
  *      the trigger.  Without an open handle, fastrpc_mmap() returns
  *      AEE_ENOTINITIALIZED (0x6B) and dspqueue_create() returns AEE_EFAILED
  *      (0x02) because the PD is not yet up.
  *
- *   2. Providing the fastrpc_test_dspqueue_start / _stop entry points used
+ *   2. Providing the fastrpc_base_test_dspqueue_start / _stop entry points used
  *      by tests that exercise the full CPU<->DSP queue round-trip.
  *
- * dspqueue_create() reuses the same PD session that fastrpc_test_open()
+ * dspqueue_create() reuses the same PD session that fastrpc_base_test_open()
  * established — it does NOT open a second concurrent session, so there is
  * no session-limit collision.
  */
@@ -56,17 +56,17 @@ extern dspqueue_feature_state_t g_dspqueue_feature_state;
  * @return AEE_SUCCESS on success, error code on failure
  *
  * Performs three steps:
- *   1. Validates the domain ID.
- *   2. Calls remote_session_control(DSPRPC_CONTROL_UNSIGNED_MODULE) so the
- *      domain will accept unsigned skels.
- *   3. Opens libfastrpc_test_skel.so via fastrpc_test_open() to spawn the
+ *   1. Resolves the fastrpc_base_test URI for the domain ID.
+ *   2. Calls test_utils_setup_test() to set DSP_LIBRARY_PATH and, with
+ *      -u 1 (the default), enable unsigned PD on the domain.
+ *   3. Opens libfastrpc_base_test_skel.so via fastrpc_base_test_open() to spawn the
  *      DSP PD and stores the handle in g_dspqueue_feature_state.
  *
  * The handle MUST remain open for the duration of the test group.
  * On mainline the driver does not auto-create a PD; without an open handle
  * fastrpc_mmap() returns AEE_ENOTINITIALIZED (0x6B) and dspqueue_create()
  * returns AEE_EFAILED (0x02).  dspqueue_create() reuses the PD session
- * already established by fastrpc_test_open() — it does not open a second
+ * already established by fastrpc_base_test_open() — it does not open a second
  * concurrent session, so there is no session-limit collision.
  *
  * Call dspqueue_feature_cleanup() in TEST_TEAR_DOWN to close the handle.
@@ -97,15 +97,17 @@ static inline int dspqueue_feature_is_available(void)
  * @param handle Output handle
  * @return AEE_SUCCESS on success
  *
- * Builds the URI as fastrpc_test_URI + "&_dom=<name>" (e.g. "&_dom=cdsp").
+ * Builds the URI as fastrpc_base_test_URI + "&_dom=<name>" (e.g. "&_dom=cdsp").
  * The domain suffix must be a name string, not an integer — passing %d to
  * _dom produces an invalid URI that the FastRPC driver rejects.
  */
 static inline int dspqueue_feature_open_handle(int domain_id, remote_handle64 *handle)
 {
-    char uri[512];
-    test_utils_domain_uri_for(domain_id, uri, sizeof(uri));
-    return fastrpc_test_open(uri, handle);
+    char uri[TEST_UTILS_DOMAIN_URI_BUFFER_SIZE];
+
+    if (test_utils_domain_uri_for(domain_id, uri, sizeof(uri)) != 0)
+        return AEE_EBADDOMAIN;
+    return fastrpc_base_test_open(uri, handle);
 }
 
 /**
@@ -115,7 +117,7 @@ static inline int dspqueue_feature_open_handle(int domain_id, remote_handle64 *h
  */
 static inline int dspqueue_feature_close_handle(remote_handle64 handle)
 {
-    return fastrpc_test_close(handle);
+    return fastrpc_base_test_close(handle);
 }
 
 /**
@@ -126,7 +128,7 @@ static inline int dspqueue_feature_close_handle(remote_handle64 handle)
  */
 static inline int dspqueue_feature_start(remote_handle64 handle, uint64_t dsp_queue_id)
 {
-    return fastrpc_test_dspqueue_start(handle, dsp_queue_id);
+    return fastrpc_base_test_dspqueue_start(handle, dsp_queue_id);
 }
 
 /**
@@ -137,7 +139,7 @@ static inline int dspqueue_feature_start(remote_handle64 handle, uint64_t dsp_qu
  */
 static inline int dspqueue_feature_stop(remote_handle64 handle, uint64_t *process_time)
 {
-    return fastrpc_test_dspqueue_stop(handle, process_time);
+    return fastrpc_base_test_dspqueue_stop(handle, process_time);
 }
 
 #ifdef __cplusplus
