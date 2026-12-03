@@ -4,6 +4,9 @@
 QAIC-generated interface from the CPU and exercises the corresponding test
 skeleton on a Hexagon DSP; it is not a host-side emulator.
 
+It is replacing the legacy `fastrpc_test`; see
+[MIGRATION.md](MIGRATION.md) for the coverage map and the migration plan.
+
 ## Prerequisites
 
 - A supported AArch64 Linux or Android cross-toolchain.
