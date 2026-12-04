@@ -621,6 +621,8 @@ struct handle_list {
    pthread_mutex_t lmut;
 	pthread_mutex_t mut;
 	pthread_mutex_t init;
+	pthread_mutex_t deinit_mut; // Serializes domain_init() against domain_deinit()
+	int deinit_started;        // Set while domain_deinit() is tearing this session down
 	uint32_t constCount;
 	uint32_t domainsCount;
 	uint32_t nondomainsCount;
