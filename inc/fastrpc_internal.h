@@ -261,10 +261,14 @@ bool fastrpc_is_valid_effec_domain(int effec_domain_id);
 // URI string of Domain. Domain name needs to be appended to domain URI.
 #define FASTRPC_DOMAIN_URI "&_dom="
 
-/* Additional URI length required to add domain and session information to URI
- * Two extra characters for session ID > 9 and domain name more than 4 characters.
+/*
+ * Additional URI length for appending "&_dom=<name>&_session=<id>" to a
+ * module URI. Covers the longest domain name (MAX_DOMAIN_NAMELEN) and a
+ * full uint32 session id.
  */
-#define FASTRPC_URI_BUF_LEN (strlen(CDSP1_DOMAIN) + strlen(FASTRPC_SESSION1_URI) + 2)
+#define FASTRPC_URI_BUF_LEN (strlen(FASTRPC_DOMAIN_URI) + MAX_DOMAIN_NAMELEN + \
+			     strlen(FASTRPC_SESSION_URI) + 10 /* max digits in a uint32 session id */ \
+			     + 1 /* NUL */)
 
 /**
  * Maximum values of enums exposed in remote
@@ -617,6 +621,8 @@ struct handle_list {
    pthread_mutex_t lmut;
 	pthread_mutex_t mut;
 	pthread_mutex_t init;
+	pthread_mutex_t deinit_mut; // Serializes domain_init() against domain_deinit()
+	int deinit_started;        // Set while domain_deinit() is tearing this session down
 	uint32_t constCount;
 	uint32_t domainsCount;
 	uint32_t nondomainsCount;
@@ -648,7 +654,10 @@ struct handle_list {
 	/* Capability flag to check if mapping DMA handle through reverse RPC is supported */
 	int dma_handle_reverse_rpc_map_capability;
 	uint32_t pd_initmem_size;  /** Initial memory allocated for remote userPD */
-	uint32_t refs;       // Number of multi-domain handles + contexts on session
+	uint32_t ctx_refs;   // Number of multi-domain contexts pinning this session
+			     // (keeps the shared session alive across handle churn)
+	uint32_t open_refs;  // In-flight multi-domain context create guard; blocks
+			     // session teardown while a context is mid-setup
 	bool is_session_reserved;   /** Set if session is reserved or used */
 	/* buffer shared with DSP containing initial config parameters */
 	void *proc_sharedbuf;
@@ -864,18 +873,17 @@ int ioctl_optimization(int dev, uint32_t max_concurrency);
 /*
  * Manage multi-domain context in kernel (register / remove)
  *
- * @param[in]     dev            : device for ioctl call
- * @param[in]     req            : type of context manage request
- * @param[in]     user_ctx       : context generated in user
- * @param[in]     domain_ids     : list of domains in context
- * @param[in]     num_domain_ids : number of domains
- * @param[in/out] ctx            : kernel-generated context id. Output ptr
- *                                 for setup req and input value for
- *                                 remove request.
+ * @param[in]     dev     : device for ioctl call
+ * @param[in]     req     : type of context manage request
+ * @param[in]     fds     : fastrpc device fds of the sessions to group
+ *                          (setup only; one fd per session)
+ * @param[in]     num_fds : number of session fds
+ * @param[in/out] ctx     : kernel-generated context id. Output for setup,
+ *                          input for remove.
  *
  * returns 0 on success
  */
-int ioctl_mdctx_manage(int dev, int req, void *user_ctx,
-	unsigned int *domain_ids, unsigned int num_domain_ids, uint64_t *ctx);
+int ioctl_mdctx_manage(int dev, int req, int *fds, unsigned int num_fds,
+	uint64_t *ctx);
 
 #endif // FASTRPC_INTERNAL_H

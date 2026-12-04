@@ -130,11 +130,14 @@ static int fastrpc_context_deinit(fastrpc_context *ctx) {
 	for (unsigned int i = 0; i < ctx->num_domain_ids; i++) {
 		domain = ctx->effec_domain_ids[i];
 
-		// If no session was opened on domain, continue
-		if (!ctx->devs[i])
+		// Skip domains never brought up (unset or failed)
+		if (ctx->devs[i] <= 0)
 			continue;
 
-		fastrpc_session_close(domain, INVALID_DEVICE);
+		// Unpin, then drop our ref and tear down once no user remains
+		fastrpc_session_unpin(domain);
+		if (fastrpc_session_put(domain) == 0)
+			domain_deinit(domain);
 	}
 	free(ctx->devs);
 
@@ -198,16 +201,18 @@ int fastrpc_destroy_context(uint64_t ctxid) {
 	fastrpc_context_remove_from_table(ctx);
 
 	/*
-	 * Deregister context id from kernel. The device fd for ioctl can
-	 * be that of any of the domains on which context was created.
-	 * Use the first domain's device fd.
+	 * Deregister from kernel using any member's device fd; use the first.
+	 * Always tear down local state even if the ioctl fails (e.g. SSR), or
+	 * the context and its session refs would leak with no way to retry.
 	 */
-	VERIFYC(-1 != (dev = get_device_fd(ctx->effec_domain_ids[0])),
-			AEE_EINVALIDDEVICE);
-	VERIFY(AEE_SUCCESS == (nErr = ioctl_mdctx_manage(dev,
-			FASTRPC_MDCTX_REMOVE, NULL, NULL, 0, &ctx->ctxid)));
+	dev = ctx->devs[0];
+	nErr = ioctl_mdctx_manage(dev, FASTRPC_MDCTX_REMOVE, NULL, 0,
+			&ctx->ctxid);
+	if (nErr)
+		FARF(ALWAYS, "Warning 0x%x: %s: deregister failed for ctx 0x%"PRIx64", tearing down locally",
+			nErr, __func__, ctxid);
 
-	VERIFY(AEE_SUCCESS == (nErr = fastrpc_context_deinit(ctx)));
+	fastrpc_context_deinit(ctx);
 	FARF(ALWAYS, "%s done for context 0x%"PRIx64"", __func__, ctxid);
 bail:
 	if (nErr) {
@@ -221,6 +226,7 @@ int fastrpc_create_context(fastrpc_context_create *create) {
 	int nErr = AEE_SUCCESS, dev = -1;
 	unsigned int num_domain_ids = 0, effec_domain_id = 0, i = 0;
 	fastrpc_context *ctx = NULL;
+	bool *open_refs_init = NULL;
 
 	VERIFYC(gctx.init, AEE_ENOTINITIALIZED);
 	num_domain_ids = create->num_domain_ids;
@@ -239,13 +245,29 @@ int fastrpc_create_context(fastrpc_context_create *create) {
 	VERIFYC(AEE_SUCCESS == (nErr = fastrpc_context_init_domains(create,
 		ctx)), AEE_EBADPARM);
 
-	// Create session on each domain id
-	for (i = 0; i < num_domain_ids; i++) {
-		effec_domain_id = ctx->effec_domain_ids[i];
+	/* Tracks which members hold the in-flight guard, for a matched drop
+	 * in bail. */
+	VERIFYC(NULL != (open_refs_init = (bool *)calloc(num_domain_ids,
+		sizeof(*open_refs_init))), AEE_ENOMEMORY);
 
-		// Create session on domain if not already created
-		VERIFY(AEE_SUCCESS == (nErr = fastrpc_session_open(effec_domain_id,
-			&ctx->devs[i])));
+	/*
+	 * PD must be spawned before registering: the DSP resource manager
+	 * resolves each member from its fastrpc pid, which only exists once
+	 * the PD is running. dev is stored only after bring-up and the pin
+	 * both succeed, so teardown stays balanced.
+	 */
+	for (i = 0; i < num_domain_ids; i++) {
+		int d = -1;
+
+		effec_domain_id = ctx->effec_domain_ids[i];
+		// Guard against a concurrent handle close mid-setup; dropped in bail
+		fastrpc_session_open_ref_get(effec_domain_id);
+		open_refs_init[i] = true;
+		VERIFY(AEE_SUCCESS == (nErr = domain_init(effec_domain_id, &d)));
+		VERIFY(AEE_SUCCESS == (nErr = fastrpc_session_get(effec_domain_id)));
+		// Pin for the context's lifetime so a later handle close can't tear it down
+		fastrpc_session_pin(effec_domain_id);
+		ctx->devs[i] = d;
 	}
 
 	/*
@@ -253,10 +275,9 @@ int fastrpc_create_context(fastrpc_context_create *create) {
 	 * be that of any of the domains on which context is being created.
 	 * Use the first domain's device fd.
 	 */
-	VERIFYC(-1 != (dev = get_device_fd(ctx->effec_domain_ids[0])),
-			AEE_EINVALIDDEVICE);
+	dev = ctx->devs[0];
 	VERIFY(AEE_SUCCESS == (nErr = ioctl_mdctx_manage(dev,
-			FASTRPC_MDCTX_SETUP, ctx, ctx->domains,
+			FASTRPC_MDCTX_SETUP, ctx->devs,
 			num_domain_ids, &ctx->ctxid)));
 
 	fastrpc_context_add_to_table(ctx);
@@ -266,6 +287,13 @@ int fastrpc_create_context(fastrpc_context_create *create) {
 	FARF(ALWAYS, "%s done with context 0x%"PRIx64" on %u domain ids",
 		__func__, ctx->ctxid, num_domain_ids);
 bail:
+	// Drop the in-flight guard; the lifetime pin (or deinit on failure) takes over
+	if (open_refs_init) {
+		for (i = 0; i < num_domain_ids; i++)
+			if (open_refs_init[i])
+				fastrpc_session_open_ref_put(ctx->effec_domain_ids[i]);
+		free(open_refs_init);
+	}
 	if (nErr) {
 		FARF(ALWAYS, "Error 0x%x: %s failed for %u domain ids\n",
 			nErr, __func__, num_domain_ids);

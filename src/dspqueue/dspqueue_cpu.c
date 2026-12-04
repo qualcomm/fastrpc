@@ -19,6 +19,7 @@
 //#endif
 
 #include "AEEQList.h" // Needed by fastrpc_mem.h
+#include "uthash.h"
 #include "dspqueue.h"
 #include "dspqueue_rpc.h"
 #include "dspqueue_shared.h"
@@ -140,12 +141,28 @@ static struct dspqueue_domain_queues *dspqueue_domain_queues_lookup(int domain) 
   return de ? de->dq : NULL;
 }
 
+/*
+ * One entry per active MDQ domain combination, keyed by id. A new
+ * multi-DSP MDQ whose domain set partially overlaps an active combination
+ * is rejected (AEE_EPROCESSEXHAUSTED); an exact-match combination just has
+ * its refcount bumped. Guarded by dspqueue_process_queues.mutex.
+ */
+struct dspqueue_mdq_combination {
+  UT_hash_handle hh;         // keyed by id
+  unsigned int id;
+  unsigned int *domain_ids;  // logical domain ids in this combination
+  unsigned int num_domain_ids;
+  unsigned int refcount;     // live MDQs registered on this combination
+};
+
 struct dspqueue_process_queues {
   pthread_mutex_t mutex; // Hold this to manipulate the domain table or
                          // dq->num_queues; In other words, must
                          // hold this mutex to decide when to create/destroy a
                          // new struct dspqueue_domain_queues.
   uint32_t count;
+  struct dspqueue_mdq_combination *mdq_combinations;
+  unsigned int next_combination_id;
 };
 
 static struct dspqueue_process_queues proc_queues;
@@ -201,6 +218,26 @@ static void init_process_queues_once(void) {
   }
   HASH_TABLE_INIT(struct dspqueue_domain_entry);
   queues->count = 1; // Start non-zero to help spot certain errors
+}
+
+// Free the domain hash table and any MDQ combination entries left at
+// process exit / library unload.
+void dspqueue_process_queues_deinit(void) {
+  struct dspqueue_mdq_combination *c = NULL, *tmp = NULL;
+
+  HASH_TABLE_CLEANUP(struct dspqueue_domain_entry);
+
+  if (pthread_once(&queues_once, init_process_queues_once) != 0)
+    return;
+
+  pthread_mutex_lock(&queues->mutex);
+  HASH_ITER(hh, queues->mdq_combinations, c, tmp) {
+    HASH_DEL(queues->mdq_combinations, c);
+    free(c->domain_ids);
+    free(c);
+  }
+  pthread_mutex_unlock(&queues->mutex);
+  pthread_mutex_destroy(&queues->mutex);
 }
 
 // Dynamically initialize process queue structure. This allocates memory and
@@ -737,7 +774,7 @@ AEEResult dspqueue_create(int domain, uint32_t flags, uint32_t req_queue_size,
     VERIFY((nErr = pthread_cond_init(&q->packet_cond, NULL)) == 0);
     packetcond = 1;
     VERIFY((nErr = pthread_cond_init(&q->space_cond, NULL)) == 0);
-    packetcond = 1;
+    spacecond = 1;
   }
 
   // Callback thread (if we have a message callback)
@@ -829,6 +866,108 @@ bail:
   return nErr;
 }
 
+/* True if logical_id is in combination c's domain set. */
+static bool logical_id_in_combination(const struct dspqueue_mdq_combination *c,
+	unsigned int logical_id) {
+	for (unsigned int i = 0; i < c->num_domain_ids; i++)
+		if (c->domain_ids[i] == logical_id)
+			return true;
+	return false;
+}
+
+/*
+ * True if combination a spans the same logical DSPs as b_effec_ids[].
+ * a->domain_ids stores logical ids; b_effec_ids are effective domain ids,
+ * and may repeat a logical id (multiple sessions on one DSP), so a count
+ * comparison alone is not reliable -- check both directions.
+ */
+static bool dspqueue_domain_sets_equal(const struct dspqueue_mdq_combination *a,
+	const unsigned int *b_effec_ids, unsigned int b_num) {
+	for (unsigned int i = 0; i < a->num_domain_ids; i++) {
+		unsigned int j;
+
+		for (j = 0; j < b_num; j++)
+			if (a->domain_ids[i] ==
+				(unsigned int)GET_DOMAIN_FROM_EFFEC_DOMAIN_ID((int)b_effec_ids[j]))
+				break;
+		if (j == b_num)
+			return false;
+	}
+	for (unsigned int i = 0; i < b_num; i++) {
+		unsigned int logical =
+			(unsigned int)GET_DOMAIN_FROM_EFFEC_DOMAIN_ID((int)b_effec_ids[i]);
+
+		if (!logical_id_in_combination(a, logical))
+			return false;
+	}
+	return true;
+}
+
+/* Release a previously claimed MDQ combination (refcount-- or free at 0). */
+static void dspqueue_mdq_combination_release(struct dspqueue_mdq_combination *c) {
+	pthread_mutex_lock(&queues->mutex);
+	if (c->refcount > 1) {
+		c->refcount--;
+	} else {
+		HASH_DEL(queues->mdq_combinations, c);
+		free(c->domain_ids);
+		free(c);
+	}
+	pthread_mutex_unlock(&queues->mutex);
+}
+
+/*
+ * Register a new MDQ combination, or bump the refcount of an exact-match
+ * one. Returns AEE_EPROCESSEXHAUSTED if effec_domain_ids partially overlaps
+ * an active combination.
+ */
+static int dspqueue_mdq_combination_claim(const unsigned int *effec_domain_ids,
+	unsigned int num_domain_ids, struct dspqueue_mdq_combination **out) {
+	struct dspqueue_mdq_combination *c = NULL, *tmp = NULL;
+	int nErr = AEE_SUCCESS;
+
+	pthread_mutex_lock(&queues->mutex);
+	HASH_ITER(hh, queues->mdq_combinations, c, tmp) {
+		if (dspqueue_domain_sets_equal(c, effec_domain_ids, num_domain_ids)) {
+			c->refcount++;
+			*out = c;
+			goto bail;
+		}
+		for (unsigned int j = 0; j < num_domain_ids; j++) {
+			unsigned int logical =
+				(unsigned int)GET_DOMAIN_FROM_EFFEC_DOMAIN_ID((int)effec_domain_ids[j]);
+
+			if (logical_id_in_combination(c, logical)) {
+				nErr = AEE_EPROCESSEXHAUSTED;
+				goto bail;
+			}
+		}
+	}
+
+	c = calloc(1, sizeof(*c));
+	if (!c) {
+		nErr = AEE_ENOMEMORY;
+		goto bail;
+	}
+	c->domain_ids = calloc(num_domain_ids, sizeof(*c->domain_ids));
+	if (!c->domain_ids) {
+		free(c);
+		nErr = AEE_ENOMEMORY;
+		goto bail;
+	}
+	for (unsigned int i = 0; i < num_domain_ids; i++)
+		c->domain_ids[i] = (unsigned int)GET_DOMAIN_FROM_EFFEC_DOMAIN_ID(
+			(int)effec_domain_ids[i]);
+	c->num_domain_ids = num_domain_ids;
+	c->refcount = 1;
+	c->id = queues->next_combination_id++;
+	HASH_ADD_INT(queues->mdq_combinations, id, c);
+	*out = c;
+bail:
+	pthread_mutex_unlock(&queues->mutex);
+	return nErr;
+}
+
 /*
  * Clean-up multi-domain queue
  * This function calls 'dspqueue_close' on each individual queue.
@@ -858,6 +997,10 @@ static int dspqueue_multidomain_close(struct dspqueue *q, bool queue_mut) {
 			// Return the first failure's error code to client
 			nErr = nErr ? nErr : err;
 		}
+	}
+	// Release domain combination reservation after all child queues are closed
+	if (mdq->combination) {
+		dspqueue_mdq_combination_release(mdq->combination);
 	}
 	if (mdq->effec_domain_ids) {
 		free(mdq->effec_domain_ids);
@@ -1065,6 +1208,50 @@ AEEResult dspqueue_export(dspqueue_t queue, uint64_t *queue_id) {
   return AEE_SUCCESS;
 }
 
+/*
+ * Internal callback registered on every child single-domain queue of a
+ * multi-domain queue. It resolves the child's logical id and effective domain
+ * id from the parent, then invokes the client's multi-domain callback.
+ */
+static int dspqueue_multidomain_invoke_callback(dspqueue_t queue,
+	AEEResult error, void *context, bool err_cb) {
+	unsigned int ii = 0, effec_domain_id = 0;
+	struct dspqueue *q = queue, *pq = q->mdq.pq;
+	struct dspqueue_multidomain *mdq = NULL;
+
+	if (!pq)
+		return AEE_EBADPARM;
+	mdq = &pq->mdq;
+
+	for (ii = 0; ii < mdq->num_domain_ids; ii++) {
+		if (mdq->queues[ii] == queue) {
+			effec_domain_id = mdq->effec_domain_ids[ii];
+			break;
+		}
+	}
+	if (ii == mdq->num_domain_ids)
+		return AEE_EBADPARM;
+
+	if (err_cb) {
+		if (mdq->error_callback)
+			mdq->error_callback(pq, error, context, ii, effec_domain_id);
+	} else {
+		if (mdq->packet_callback)
+			mdq->packet_callback(queue, error, context, ii, effec_domain_id);
+	}
+	return 0;
+}
+
+static void dspqueue_multidomain_error_callback(dspqueue_t queue,
+	AEEResult error, void *context) {
+	dspqueue_multidomain_invoke_callback(queue, error, context, true);
+}
+
+static void dspqueue_multidomain_packet_callback(dspqueue_t queue,
+	AEEResult error, void *context) {
+	dspqueue_multidomain_invoke_callback(queue, error, context, false);
+}
+
 static int dspqueue_multidomain_create(dspqueue_create_req *create) {
 	int nErr = AEE_SUCCESS;
 	bool queue_mut = false;
@@ -1072,6 +1259,10 @@ static int dspqueue_multidomain_create(dspqueue_create_req *create) {
 	unsigned int num_domain_ids = 0, size = 0;
 	struct dspqueue *q = NULL;
 	struct dspqueue_multidomain *mdq = NULL;
+	dspqueue_callback_t mdq_pkt_cb = create->packet_callback ?
+		dspqueue_multidomain_packet_callback : NULL;
+	dspqueue_callback_t mdq_err_cb = create->error_callback ?
+		dspqueue_multidomain_error_callback : NULL;
 
 	VERIFY(AEE_SUCCESS == (nErr = fastrpc_context_get_domains(create->ctx,
 		&effec_domain_ids, &num_domain_ids)));
@@ -1094,10 +1285,42 @@ static int dspqueue_multidomain_create(dspqueue_create_req *create) {
 	mdq = &q->mdq;
 	mdq->is_mdq = true;
 	mdq->ctx = create->ctx;
+	mdq->packet_callback = create->packet_callback;
+	mdq->error_callback = create->error_callback;
 
 	VERIFYC(AEE_SUCCESS == (nErr = pthread_mutex_init(&q->mutex, NULL)),
 		AEE_ENOTINITIALIZED);
 	queue_mut = true;
+
+	/*
+	 * Enforce single multi-core domain combination constraint. Exempt if
+	 * every effective domain id maps to the same logical domain (i.e.
+	 * multiple sessions on one DSP, not a genuine multi-DSP combination).
+	 */
+	{
+		bool single_dsp = true;
+
+		for (unsigned int i = 1; i < num_domain_ids; i++) {
+			if (GET_DOMAIN_FROM_EFFEC_DOMAIN_ID((int)effec_domain_ids[i]) !=
+				GET_DOMAIN_FROM_EFFEC_DOMAIN_ID((int)effec_domain_ids[0])) {
+				single_dsp = false;
+				break;
+			}
+		}
+		if (!single_dsp) {
+			struct dspqueue_mdq_combination *combination = NULL;
+
+			nErr = dspqueue_mdq_combination_claim(effec_domain_ids,
+				num_domain_ids, &combination);
+			if (nErr) {
+				FARF(ERROR, "Error 0x%x: %s: domain combination conflict "
+					"for ctx 0x%"PRIx64", num_domain_ids %u",
+					nErr, __func__, create->ctx, num_domain_ids);
+				goto bail;
+			}
+			mdq->combination = combination;
+		}
+	}
 
 	// Alloc & init multi-domain queue specific info
 	mdq->num_domain_ids = num_domain_ids;
@@ -1117,8 +1340,11 @@ static int dspqueue_multidomain_create(dspqueue_create_req *create) {
 	for (unsigned int ii = 0; ii < num_domain_ids; ii++) {
 		VERIFY(AEE_SUCCESS == (nErr = dspqueue_create(effec_domain_ids[ii],
 			create->flags, create->req_queue_size, create->resp_queue_size,
-			create->packet_callback, create->error_callback,
+			mdq_pkt_cb, mdq_err_cb,
 			create->callback_context, &mdq->queues[ii])));
+
+		// Child queue points back to its multi-domain parent
+		mdq->queues[ii]->mdq.pq = q;
 
 		// Export queue and get queue id for that domain
 		VERIFY(AEE_SUCCESS == (nErr = dspqueue_export(mdq->queues[ii],
