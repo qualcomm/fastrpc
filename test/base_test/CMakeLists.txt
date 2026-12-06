@@ -102,7 +102,13 @@ set(CMAKE_C_EXTENSIONS        OFF)
 # User options
 # ============================================================================
 set(FASTRPC_ROOT "" CACHE PATH
-    "Path to the fastrpc repository root (must contain inc/ and src/.libs/)")
+    "Path to the fastrpc source root (must contain inc/ and idl/)")
+
+set(FASTRPC_PREFIX "" CACHE PATH
+    "Install prefix to search for libcdsprpc")
+
+set(FASTRPC_LIBRARY "" CACHE FILEPATH
+    "Explicit path to libcdsprpc")
 
 set(QAIC_EXECUTABLE "" CACHE FILEPATH
     "Path to the QAIC compiler used to generate the test IDL sources")
@@ -124,18 +130,16 @@ if(FASTRPC_ROOT STREQUAL "")
         ABSOLUTE
     )
     set(FASTRPC_ROOT "${_default_root}" CACHE PATH
-        "Path to the fastrpc repository root (must contain inc/ and src/.libs/)"
+        "Path to the fastrpc source root (must contain inc/ and idl/)"
         FORCE
     )
     message(STATUS "FASTRPC_ROOT not set — auto-detected: ${FASTRPC_ROOT}")
 endif()
 
-if(NOT EXISTS "${FASTRPC_ROOT}/src/.libs/libcdsprpc.so.1.0.0")
+if(NOT IS_DIRECTORY "${FASTRPC_ROOT}/inc" OR NOT IS_DIRECTORY "${FASTRPC_ROOT}/idl")
     message(FATAL_ERROR
-        "libcdsprpc.so not found at: ${FASTRPC_ROOT}/src/.libs/libcdsprpc.so\n"
-        "Build the fastrpc library first, or set -DFASTRPC_ROOT= correctly.\n"
-        "  Linux:   ./gitcompile --host=aarch64-linux-gnu\n"
-        "  Android: ./gitcompile --host=aarch64-linux-android")
+        "FASTRPC_ROOT must point to a FastRPC source tree containing inc/ and idl/: "
+        "${FASTRPC_ROOT}")
 endif()
 
 set(FASTRPC_INC_DIR "${FASTRPC_ROOT}/inc")
@@ -210,28 +214,41 @@ add_subdirectory(utils)
 # ============================================================================
 # libcdsprpc
 # ============================================================================
-find_library(LIBCDSPRPC_PATH
-    NAMES cdsprpc
-    PATHS "${FASTRPC_ROOT}/src/.libs"
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH
-)
-
-if(LIBCDSPRPC_PATH)
-    add_library(cdsprpc SHARED IMPORTED GLOBAL)
-    set_target_properties(cdsprpc PROPERTIES
-        IMPORTED_LOCATION "${LIBCDSPRPC_PATH}"
-    )
+if(FASTRPC_LIBRARY)
+    set(LIBCDSPRPC_PATH "${FASTRPC_LIBRARY}")
 else()
-    message(WARNING
-        "find_library could not locate libcdsprpc.so — "
-        "falling back to raw -L/-l linker flags")
-    add_library(cdsprpc INTERFACE)
-    target_link_options(cdsprpc INTERFACE
-        "-L${FASTRPC_ROOT}/src/.libs"
-        "-lcdsprpc"
-    )
+    unset(LIBCDSPRPC_PATH CACHE)
+
+    if(FASTRPC_PREFIX)
+        find_library(LIBCDSPRPC_PATH
+            NAMES cdsprpc libcdsprpc.so.1
+            HINTS "${FASTRPC_PREFIX}"
+            PATH_SUFFIXES lib lib64 "lib/${CMAKE_LIBRARY_ARCHITECTURE}"
+            NO_DEFAULT_PATH
+            NO_CMAKE_FIND_ROOT_PATH
+        )
+    endif()
+
+    if(NOT LIBCDSPRPC_PATH)
+        unset(LIBCDSPRPC_PATH CACHE)
+        find_library(LIBCDSPRPC_PATH
+            NAMES cdsprpc libcdsprpc.so.1
+            DOC "Path to libcdsprpc"
+        )
+    endif()
 endif()
+
+if(NOT LIBCDSPRPC_PATH OR NOT EXISTS "${LIBCDSPRPC_PATH}")
+    message(FATAL_ERROR
+        "libcdsprpc was not found. Install FastRPC and pass "
+        "-DFASTRPC_PREFIX=<install prefix>, or set "
+        "-DFASTRPC_LIBRARY=/path/to/libcdsprpc.so.")
+endif()
+
+add_library(cdsprpc SHARED IMPORTED GLOBAL)
+set_target_properties(cdsprpc PROPERTIES
+    IMPORTED_LOCATION "${LIBCDSPRPC_PATH}"
+)
 
 add_library(fastrpc_dep INTERFACE)
 target_include_directories(fastrpc_dep INTERFACE "${FASTRPC_INC_DIR}")

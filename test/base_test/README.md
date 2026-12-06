@@ -86,10 +86,11 @@ git submodule update --init --recursive
 
 ---
 
-## Step 1 — Build the fastrpc library
+## Step 1 — Make libcdsprpc available
 
-`base_test` links against `libcdsprpc.so` from the fastrpc repository root.
-Build it first:
+`FASTRPC_ROOT` points to the source tree for headers and IDL files. The library
+must be installed to an install prefix or available in the target's normal
+library search path. To build and install it locally:
 
 ```bash
 # Linux (aarch64)
@@ -100,11 +101,9 @@ cd /path/to/fastrpc
 ./gitcompile --host=aarch64-linux-android
 ```
 
-The build expects the library at:
-
-```
-<fastrpc_root>/src/.libs/libcdsprpc.so
-```
+After building, install it with `make install prefix=/path/to/fastrpc-install`.
+For an installed library, pass `-DFASTRPC_PREFIX=<install prefix>`. To select
+an exact file, pass `-DFASTRPC_LIBRARY=/path/to/libcdsprpc.so`.
 
 ---
 
@@ -163,6 +162,8 @@ cmake --build builddir
 |--------|---------|-------------|
 | `TARGET_PLATFORM` | `linux` | Target platform: `linux` or `android` |
 | `FASTRPC_ROOT` | auto-detected | Path to the fastrpc repository root |
+| `FASTRPC_PREFIX` | — | Install prefix to search for `libcdsprpc` |
+| `FASTRPC_LIBRARY` | — | Explicit path to `libcdsprpc` |
 | `QAIC_EXECUTABLE` | — | Path to the QAIC compiler (required) |
 | `ANDROID_NDK_HOME` | — | Path to the Android NDK root (android only) |
 | `DSP_ARCH` | `73` | Hexagon DSP architecture version (e.g. `68`, `73`, `75`) |
@@ -171,6 +172,11 @@ cmake --build builddir
 `FASTRPC_ROOT` is auto-detected as `../..` relative to this directory when not
 set explicitly, which is correct when `base_test` lives at
 `<fastrpc_root>/test/base_test`.
+
+The library search checks `FASTRPC_PREFIX` first, then the platform's default
+library paths. Cross-compiles use the configured target sysroot for the
+default search. The source-tree `src/.libs` directory is not searched; install
+local builds to a prefix or set `FASTRPC_LIBRARY` explicitly.
 
 ---
 
