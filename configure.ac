@@ -104,6 +104,12 @@ AC_ARG_WITH([udevrulesdir],
 AC_MSG_NOTICE([udev rules directory: $udevrulesdir])
 AC_SUBST([udevrulesdir])
 
+AC_ARG_ENABLE([sensorspd-rules],
+  [AS_HELP_STRING([--disable-sensorspd-rules],
+                  [Do not install udev rules starting the sensors PD daemon])],
+  [], [enable_sensorspd_rules=yes])
+AM_CONDITIONAL([SENSORSPD_RULES], [test "x$enable_sensorspd_rules" = "xyes"])
+
 # Configure sysusers directory option (--with-sysusersdir)
 AC_ARG_WITH([sysusersdir],
   [AS_HELP_STRING([--with-sysusersdir=DIR],
