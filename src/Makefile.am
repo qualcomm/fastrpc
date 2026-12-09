@@ -68,7 +68,8 @@ LIBDEFAULT_LISTENER_SOURCES = \
 				adsp_default_listener_stub.c \
 				adsp_default_listener1_stub.c
 
-LIBSENSORSPD_LISTENER_SOURCES = $(LIBDEFAULT_LISTENER_SOURCES)
+LIBSENSORSPD_LISTENER_SOURCES = $(LIBDEFAULT_LISTENER_SOURCES) \
+				sns_registry_skel.c
 
 if ANDROID_CC
 USE_LOG = -llog
