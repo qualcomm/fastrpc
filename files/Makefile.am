@@ -20,12 +20,14 @@ systemdsystemunit_DATA = \
 	adsprpcd@.service \
 	adsprpcd_audiopd.service \
 	adsprpcd_audiopd@.service \
+	adsprpcd_sensorspd.service \
 	cdsprpcd.service \
 	cdsp1rpcd.service \
 	cdsprpcd@.service \
 	gdsp0rpcd.service \
 	gdsp1rpcd.service \
-	sdsprpcd.service
+	sdsprpcd.service \
+	sdsprpcd_sensorspd.service
 
 # Service template files
 EXTRA_DIST = \
@@ -33,12 +35,14 @@ EXTRA_DIST = \
 	adsprpcd@.service.in \
 	adsprpcd_audiopd.service.in \
 	adsprpcd_audiopd@.service.in \
+	adsprpcd_sensorspd.service.in \
 	cdsprpcd.service.in \
 	cdsp1rpcd.service.in \
 	cdsprpcd@.service.in \
 	gdsp0rpcd.service.in \
 	gdsp1rpcd.service.in \
-	sdsprpcd.service.in
+	sdsprpcd.service.in \
+	sdsprpcd_sensorspd.service.in
 
 # Generate service files from templates with sed substitution
 %.service: %.service.in Makefile
@@ -56,3 +60,6 @@ dist_sysusers_DATA = fastrpc.conf
 # udev rules
 udevrulesdir = @udevrulesdir@
 dist_udevrules_DATA = 60-fastrpc.rules
+if SENSORSPD_RULES
+dist_udevrules_DATA += 61-fastrpc-sensorspd.rules
+endif

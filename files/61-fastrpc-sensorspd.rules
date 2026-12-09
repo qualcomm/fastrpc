@@ -1,0 +1,7 @@
+# Start the sensors PD daemon on the DSP hosting the sensors firmware.
+# Not installed with --disable-sensorspd-rules.
+
+ACTION=="add", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp",        TAG+="systemd", ENV{SYSTEMD_WANTS}+="adsprpcd_sensorspd.service"
+ACTION=="add", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp-secure", TAG+="systemd", ENV{SYSTEMD_WANTS}+="adsprpcd_sensorspd.service"
+ACTION=="add", SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp",        TAG+="systemd", ENV{SYSTEMD_WANTS}+="sdsprpcd_sensorspd.service"
+ACTION=="add", SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp-secure", TAG+="systemd", ENV{SYSTEMD_WANTS}+="sdsprpcd_sensorspd.service"
