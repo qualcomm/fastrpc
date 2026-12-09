@@ -4,6 +4,8 @@
 #ifndef FASTRPC_YAML_PARSER_H
 #define FASTRPC_YAML_PARSER_H
 
+#include <limits.h>
+
 #include "fastrpc_common.h"
 
 // DEFAULT_DSP_SEARCH_PATHS intentionally left empty - these paths should be provided through configuration files
