@@ -27,8 +27,10 @@ void configure_dsp_paths();
 
 #ifndef __ANDROID__
 const char *get_dsp_arch_from_yaml(int domain);
+const char *fastrpc_get_board_dir(void);
 #else
 static inline const char *get_dsp_arch_from_yaml(int domain) { return NULL; }
+static inline const char *fastrpc_get_board_dir(void) { return NULL; }
 #endif
 
 #endif /*FASTRPC_YAML_PARSER_H*/
