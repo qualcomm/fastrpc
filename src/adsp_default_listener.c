@@ -13,10 +13,12 @@
 #include "AEEstd.h"
 #include "HAP_farf.h"
 #include "adsp_default_listener1.h"
+#include "apps_std_internal.h"
 #include "fastrpc_common.h"
 #include "fastrpc_internal.h"
 #include "mod_table.h"
 #include "remote.h"
+#include "sns_paths.h"
 #include "sns_registry.h"
 #include "verify.h"
 #include <fcntl.h>
@@ -272,6 +274,7 @@ int adsp_default_listener_start(int argc, char *argv[]) {
 #ifdef SENSORSPD_LISTENER
   VERIFY(AEE_SUCCESS == (nErr = mod_table_register_static(
                              "sns_registry", sns_registry_skel_invoke)));
+  fastrpc_apps_std_set_path_map(sns_map_path);
 #endif
 
   /*

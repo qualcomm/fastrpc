@@ -69,6 +69,7 @@ LIBDEFAULT_LISTENER_SOURCES = \
 				adsp_default_listener1_stub.c
 
 LIBSENSORSPD_LISTENER_SOURCES = $(LIBDEFAULT_LISTENER_SOURCES) \
+				sns_paths.c \
 				sns_registry_skel.c
 
 if ANDROID_CC
