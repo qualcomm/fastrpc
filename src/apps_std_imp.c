@@ -295,12 +295,37 @@ static void apps_std_FILE_set_buffer_stream(struct apps_std_info *sinfo,
   pthread_mutex_unlock(&apps_std_mt);
 }
 
+static apps_std_path_map_fn apps_std_path_map;
+
+void fastrpc_apps_std_set_path_map(apps_std_path_map_fn fn) {
+  apps_std_path_map = fn;
+}
+
+static const char *apps_std_map_path(const char *name, char *buf, size_t len,
+                                     bool write) {
+  const char *mapped;
+
+  if (!apps_std_path_map || !name)
+    return name;
+  mapped = apps_std_path_map(name, buf, len, write);
+  if (!mapped)
+    return name;
+  if (mapped != name)
+    FARF(RUNTIME_RPC_HIGH, "%s: %s -> %s", __func__, name, mapped);
+  return mapped;
+}
+
+static bool mode_writes(const char *mode) {
+  return mode && strpbrk(mode, "wa+") != NULL;
+}
+
 __QAIC_IMPL_EXPORT int
 __QAIC_IMPL(apps_std_fopen)(const char *name, const char *mode,
                             apps_std_FILE *psout) __QAIC_IMPL_ATTRIBUTE {
   int nErr = AEE_SUCCESS;
   FILE *stream = NULL;
   uint64_t tdiff = 0;
+  char mapped[PATH_MAX];
 
   if (name) {
     FASTRPC_ATRACE_BEGIN_L("%s for %s in %s mode", __func__, name, mode);
@@ -308,6 +333,7 @@ __QAIC_IMPL(apps_std_fopen)(const char *name, const char *mode,
   FARF(RUNTIME_RPC_LOW, "Entering %s", __func__);
   errno = 0;
   VERIFYC(name != NULL, AEE_EBADPARM);
+  name = apps_std_map_path(name, mapped, sizeof(mapped), mode_writes(mode));
   PROFILE_ALWAYS(&tdiff, stream = fopen(name, mode););
   if (stream) {
     FASTRPC_ATRACE_END_L("%s done, fopen for %s in mode %s done in %" PRIu64
@@ -340,12 +366,14 @@ __QAIC_IMPL(apps_std_fopen_fd)(const char *name, const char *mode, int *fd,
   int domain = get_current_domain();
   FILE *stream = NULL;
   bool fopen_fail = false, mmap_pass = false;
+  char mapped[PATH_MAX];
   uint64_t fopen_time = 0, read_time = 0, rpc_alloc_time = 0, mmap_time = 0;
 
   FASTRPC_ATRACE_BEGIN_L("%s for %s in %s mode", __func__, name, mode);
   FARF(RUNTIME_RPC_LOW, "Entering %s", __func__);
   errno = 0;
   VERIFYC(name != NULL, AEE_EBADPARM);
+  name = apps_std_map_path(name, mapped, sizeof(mapped), mode_writes(mode));
   PROFILE_ALWAYS(&fopen_time, stream = fopen(name, mode););
   if (!stream) {
     fopen_fail = true;
@@ -1449,9 +1477,11 @@ __QAIC_HEADER(apps_std_fileExists)(const char *path,
                                    bool *exists) __QAIC_HEADER_ATTRIBUTE {
   int nErr = AEE_SUCCESS, err = 0;
   struct stat buffer;
+  char mapped[PATH_MAX];
 
   VERIFYC(path != NULL, AEE_EBADPARM);
   VERIFYC(exists != NULL, AEE_EBADPARM);
+  path = apps_std_map_path(path, mapped, sizeof(mapped), false);
 
   errno = 0;
   *exists = (stat(path, &buffer) == 0);
@@ -1491,10 +1521,12 @@ bail:
 __QAIC_IMPL_EXPORT int
 __QAIC_IMPL(apps_std_fremove)(const char *name) __QAIC_IMPL_ATTRIBUTE {
   int nErr = AEE_SUCCESS;
+  char mapped[PATH_MAX];
 
   if (NULL == name) {
     return EINVAL;
   }
+  name = apps_std_map_path(name, mapped, sizeof(mapped), true);
   FASTRPC_ATRACE_BEGIN_L("%s for file %s", __func__, name);
   nErr = remove(name);
   if (nErr != AEE_SUCCESS) {
@@ -1593,12 +1625,14 @@ __QAIC_HEADER(apps_std_opendir)(const char *name,
   int nErr = 0;
   DIR *odir;
   struct apps_std_dir_info *dirinfo = 0;
+  char mapped[PATH_MAX];
 
   if (NULL == dir) {
     return EINVAL;
   }
   if (name == NULL)
     return AEE_EBADPARM;
+  name = apps_std_map_path(name, mapped, sizeof(mapped), false);
   errno = 0;
   odir = opendir(name);
   if (odir != NULL) {
@@ -1691,10 +1725,12 @@ __QAIC_IMPL_EXPORT int __QAIC_HEADER(apps_std_mkdir)(const char *name, int mode)
     __QAIC_IMPL_ATTRIBUTE {
   int nErr = AEE_SUCCESS;
   uint64_t tdiff = 0;
+  char mapped[PATH_MAX];
 
   if (NULL == name) {
     return EINVAL;
   }
+  name = apps_std_map_path(name, mapped, sizeof(mapped), true);
   FASTRPC_ATRACE_BEGIN();
   errno = 0;
   PROFILE_ALWAYS(&tdiff,
@@ -1713,10 +1749,12 @@ __QAIC_IMPL_EXPORT int __QAIC_HEADER(apps_std_mkdir)(const char *name, int mode)
 __QAIC_IMPL_EXPORT int
 __QAIC_HEADER(apps_std_rmdir)(const char *name) __QAIC_IMPL_ATTRIBUTE {
   int nErr = AEE_SUCCESS;
+  char mapped[PATH_MAX];
 
   if (NULL == name) {
     return EINVAL;
   }
+  name = apps_std_map_path(name, mapped, sizeof(mapped), true);
   errno = 0;
   nErr = rmdir(name);
   if (nErr != AEE_SUCCESS) {
@@ -1809,9 +1847,12 @@ __QAIC_IMPL_EXPORT int
 __QAIC_IMPL(apps_std_frename)(const char *oldname,
                               const char *newname) __QAIC_IMPL_ATTRIBUTE {
   int nErr = AEE_SUCCESS;
+  char mapped_old[PATH_MAX], mapped_new[PATH_MAX];
 
   if (NULL == oldname || NULL == newname)
     return EINVAL;
+  oldname = apps_std_map_path(oldname, mapped_old, sizeof(mapped_old), true);
+  newname = apps_std_map_path(newname, mapped_new, sizeof(mapped_new), true);
   FASTRPC_ATRACE_BEGIN_L("%s for file with oldname %s to new name %s", __func__,
                          oldname, newname);
   nErr = rename(oldname, newname);

@@ -66,7 +66,9 @@ endif
 LIBDEFAULT_LISTENER_SOURCES = \
 				adsp_default_listener.c \
 				adsp_default_listener_stub.c \
-				adsp_default_listener1_stub.c
+				adsp_default_listener1_stub.c \
+				sns_paths.c \
+				sns_registry_skel.c
 
 if ANDROID_CC
 USE_LOG = -llog

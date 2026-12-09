@@ -1,0 +1,18 @@
+[Unit]
+Description=sensorspd aDSP RPC daemon
+After=dev-fastrpc\x2dadsp.device dev-fastrpc\x2dadsp\x2dsecure.device
+ConditionPathExists=|/dev/fastrpc-adsp
+ConditionPathExists=|/dev/fastrpc-adsp-secure
+# Sensors run on the sDSP where there is one
+ConditionPathExists=!/dev/fastrpc-sdsp
+ConditionPathExists=!/dev/fastrpc-sdsp-secure
+
+[Service]
+Type=exec
+ExecStart=@sbindir@/adsprpcd sensorspd adsp
+StateDirectory=fastrpc/sensors
+Restart=on-failure
+RestartSec=5
+RestartForceExitStatus=SIGTERM
+# AEE_ENOMEMORY AEE_EITEMBUSY
+RestartPreventExitStatus=2 32
