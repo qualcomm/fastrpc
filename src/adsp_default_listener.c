@@ -15,7 +15,9 @@
 #include "adsp_default_listener1.h"
 #include "fastrpc_common.h"
 #include "fastrpc_internal.h"
+#include "mod_table.h"
 #include "remote.h"
+#include "sns_registry.h"
 #include "verify.h"
 #include <fcntl.h>
 #include <poll.h>
@@ -29,6 +31,7 @@
 
 #define MAX_DOMAIN_URI_SIZE 12
 #define ROOTPD_NAME "rootpd"
+#define SENSORSPD_NAME "sensorspd"
 #define ATTACH_GUESTOS "attachguestos"
 #define CREATE_STATICPD "createstaticpd:"
 #define POLL_TIMEOUT	10 * 1000
@@ -266,6 +269,10 @@ int adsp_default_listener_start(int argc, char *argv[]) {
   int eventfdlen = 0;
   (void)argc;
   (void)argv;
+
+  if (argc > 1 && !strcmp(argv[1], SENSORSPD_NAME))
+    VERIFY(AEE_SUCCESS == (nErr = mod_table_register_static(
+                               "sns_registry", sns_registry_skel_invoke)));
 
   /*
    * get_domain_from_name() below only resolves a dynamic-only name (e.g.
