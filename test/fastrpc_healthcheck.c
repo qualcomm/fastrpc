@@ -37,10 +37,12 @@
 #endif
 #define MACHINE_MODEL_PATH "/sys/firmware/devicetree/base/model"
 
+#ifndef FW_BASE_PATH
 #ifdef ANDROID
 #define FW_BASE_PATH "/vendor/firmware_mnt/image/"
 #else
 #define FW_BASE_PATH "/lib/firmware/"
+#endif
 #endif
 
 #ifdef PARSE_YAML

@@ -142,6 +142,20 @@ AC_ARG_WITH([config-base-dir],
 AC_MSG_NOTICE([Config base path: $config_base_dir])
 AC_SUBST([CONFIG_BASE_DIR], ["$config_base_dir"])
 
+# Configure firmware base path option (--with-firmware-base-dir)
+AC_ARG_WITH([firmware-base-dir],
+  [AS_HELP_STRING([--with-firmware-base-dir=PATH],
+                  [Base directory for DSP firmware (default: /lib/firmware on Linux, /vendor/firmware_mnt/image on Android)])],
+  [firmware_base_dir="$withval"],
+  [AS_IF([test "$compile_for_android" = yes],
+    [firmware_base_dir="/vendor/firmware_mnt/image/"],
+    [firmware_base_dir="/lib/firmware/"])])
+AS_IF([test -z "$firmware_base_dir"],
+  [AC_MSG_ERROR([--with-firmware-base-dir requires a non-empty path])])
+AS_CASE([$firmware_base_dir], [*/], [], [firmware_base_dir="$firmware_base_dir/"])
+AC_MSG_NOTICE([Firmware base path: $firmware_base_dir])
+AC_SUBST([FIRMWARE_BASE_DIR], ["$firmware_base_dir"])
+
 # Enable stricter compiler flags
 # These are based on Debian's dpkg-buildflags defaults for compatibility with
 # distro builds and to catch issues during development
