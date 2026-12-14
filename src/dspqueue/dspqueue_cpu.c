@@ -203,6 +203,16 @@ static void init_process_queues_once(void) {
   queues->count = 1; // Start non-zero to help spot certain errors
 }
 
+// Free the domain hash table left at process exit / library unload.
+void dspqueue_process_queues_deinit(void) {
+  HASH_TABLE_CLEANUP(struct dspqueue_domain_entry);
+
+  if (pthread_once(&queues_once, init_process_queues_once) != 0)
+    return;
+
+  pthread_mutex_destroy(&queues->mutex);
+}
+
 // Dynamically initialize process queue structure. This allocates memory and
 // creates threads for queue signaling. The resources will be freed after
 // the last queue in the process is closed.
@@ -737,7 +747,7 @@ AEEResult dspqueue_create(int domain, uint32_t flags, uint32_t req_queue_size,
     VERIFY((nErr = pthread_cond_init(&q->packet_cond, NULL)) == 0);
     packetcond = 1;
     VERIFY((nErr = pthread_cond_init(&q->space_cond, NULL)) == 0);
-    packetcond = 1;
+    spacecond = 1;
   }
 
   // Callback thread (if we have a message callback)
