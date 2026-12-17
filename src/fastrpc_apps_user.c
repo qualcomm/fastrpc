@@ -284,6 +284,7 @@ struct handle_info {
   remote_handle64 local;
   remote_handle64 remote;
   char *name;
+  bool closing_handle; /* set once a close has claimed this handle */
 };
 
 // Fastrpc client notification request node to be queued to <notif_list>
@@ -347,6 +348,7 @@ static struct handle_list *hlist_alloc_node(int effec_domain) {
   pthread_mutex_init(&hl->mut, &hlist_mutexattr);
   pthread_mutex_init(&hl->lmut, 0);
   pthread_mutex_init(&hl->init, 0);
+  pthread_mutex_init(&hl->deinit_mut, 0);
   return hl;
 }
 
@@ -355,6 +357,7 @@ static void hlist_free_node(struct handle_list *hl) {
   pthread_mutex_destroy(&hl->mut);
   pthread_mutex_destroy(&hl->lmut);
   pthread_mutex_destroy(&hl->init);
+  pthread_mutex_destroy(&hl->deinit_mut);
   free(hl);
 }
 
@@ -463,12 +466,13 @@ static pthread_key_t tlsKey = INVALID_KEY;
 static bool fastrpc_notif_flag = false;
 static int fastrpc_trace = 0;
 
-static int domain_init(int domain, int *dev);
-static void domain_deinit(int domain);
+int domain_init(int domain, int *dev);
+void domain_deinit(int domain);
 static int close_device_node(int domain_id, int dev);
 static const char *get_domain_name_str(int domain_id);
 extern int apps_mem_table_init(void);
 extern void apps_mem_table_deinit(void);
+extern void dspqueue_process_queues_deinit(void);
 
 static uint32_t crc_table[256];
 static atomic_bool timer_expired = false;
@@ -717,6 +721,48 @@ int fastrpc_session_put(int domain) {
     }
   } while (0);
   return ref;
+}
+
+/* Pin/unpin a session for a multi-domain context, invisible otherwise to
+ * remote_handle64_close()'s handle-count teardown check. */
+void fastrpc_session_pin(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    hl->ctx_refs++;
+    pthread_mutex_unlock(&hl->mut);
+  }
+}
+
+void fastrpc_session_unpin(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    if (hl->ctx_refs)
+      hl->ctx_refs--;
+    pthread_mutex_unlock(&hl->mut);
+  }
+}
+
+/* In-flight guard held during context creation, before the pin above is
+ * in place, so a concurrent handle close can't tear the session down. */
+void fastrpc_session_open_ref_get(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    hl->open_refs++;
+    pthread_mutex_unlock(&hl->mut);
+  }
+}
+
+void fastrpc_session_open_ref_put(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (hl) {
+    pthread_mutex_lock(&hl->mut);
+    if (hl->open_refs)
+      hl->open_refs--;
+    pthread_mutex_unlock(&hl->mut);
+  }
 }
 
 int fastrpc_session_dev(int domain, int *dev) {
@@ -1011,6 +1057,48 @@ static inline bool is_valid_local_handle(int domain, struct handle_info *hinfo) 
       pthread_mutex_unlock(&hl->lmut);
   }
   return false;
+}
+
+/*
+ * Verify hinfo is still a live domain handle and atomically claim it for
+ * closing, under the owning domain's list lock. This closes the window
+ * between "handle is valid" and "handle is being freed" that a plain
+ * is_valid_local_handle() + later free leaves open to a second concurrent
+ * close of the same handle (use-after-free/double-free on hinfo).
+ *
+ * Returns AEE_SUCCESS (and the owning domain) if this call claimed it,
+ * AEE_EBADHANDLE if another close already claimed it, AEE_EINVHANDLE if
+ * not a live handle at all.
+ */
+static int fastrpc_claim_handle_for_close(struct handle_info *hinfo, int *domain) {
+  int ii = 0, nErr = AEE_EINVHANDLE;
+  struct handle_list *hl;
+  QNode *pn;
+
+  FOR_EACH_EFFECTIVE_DOMAIN_ID(ii) {
+    hl = hlist_lookup(ii);
+    if (!hl)
+      continue;
+    pthread_mutex_lock(&hl->lmut);
+    QLIST_FOR_ALL(&hl->ql, pn) {
+      struct handle_info *hi = STD_RECOVER_REC(struct handle_info, qn, pn);
+      if (hi == hinfo) {
+        if (hi->closing_handle) {
+          nErr = AEE_EBADHANDLE;
+        } else {
+          hi->closing_handle = true;
+          nErr = AEE_SUCCESS;
+          if (domain)
+            *domain = ii;
+        }
+        break;
+      }
+    }
+    pthread_mutex_unlock(&hl->lmut);
+    if (nErr != AEE_EINVHANDLE)
+      break;
+  }
+  return nErr;
 }
 
 static int verify_local_handle(int domain, remote_handle64 local) {
@@ -2142,7 +2230,7 @@ int remote_handle64_close(remote_handle64 handle) {
   FASTRPC_ATRACE_BEGIN_L("%s called with handle 0x%" PRIx64 "\n", __func__,
                          handle);
   VERIFYC(handle != (remote_handle64)-1, AEE_EINVHANDLE);
-  VERIFY(AEE_SUCCESS == (nErr = get_domain_from_handle(handle, &domain)));
+  VERIFY(AEE_SUCCESS == (nErr = fastrpc_claim_handle_for_close(hi, &domain)));
   VERIFY(AEE_SUCCESS == (nErr = get_handle_remote(handle, &remote)));
   set_thread_context(domain);
   /*
@@ -2152,7 +2240,8 @@ int remote_handle64_close(remote_handle64 handle) {
    *        only 1 multi-domain handle is open (for perf reason,
    *        skip closing of it)
    */
-  if (hlist_lookup(domain)->domainsCount <= 1 && !hlist_lookup(domain)->nondomainsCount)
+  if (hlist_lookup(domain)->domainsCount <= 1 && !hlist_lookup(domain)->nondomainsCount &&
+      !hlist_lookup(domain)->ctx_refs && !hlist_lookup(domain)->open_refs)
     start_deinit = true;
   /*
    * If session termination is not initiated and the remote handle is valid,
@@ -3477,7 +3566,7 @@ static int attach_guestos(int domain) {
   return attach;
 }
 
-static void domain_deinit(int domain) {
+void domain_deinit(int domain) {
   int olddev;
   remote_handle64 handle = 0;
   uint64_t t_kill;
@@ -3485,6 +3574,10 @@ static void domain_deinit(int domain) {
   if (!hlist_lookup(domain)) {
     return;
   }
+  // Serialize against a concurrent domain_init() on the same domain for
+  // the whole teardown, not just the individual field updates below.
+  pthread_mutex_lock(&hlist_lookup(domain)->deinit_mut);
+  hlist_lookup(domain)->deinit_started = 1;
   olddev = hlist_lookup(domain)->dev;
   FARF(RUNTIME_RPC_HIGH, "%s for domain %d: dev %d", __func__, domain, olddev);
   if (olddev != -1) {
@@ -3520,6 +3613,8 @@ static void domain_deinit(int domain) {
     apps_mem_deinit(domain);
     hlist_lookup(domain)->state = 0;
     hlist_lookup(domain)->ref = 0;
+    hlist_lookup(domain)->ctx_refs = 0;
+    hlist_lookup(domain)->open_refs = 0;
 
     hlist_lookup(domain)->cphandle = 0;
     hlist_lookup(domain)->msghandle = 0;
@@ -3548,6 +3643,8 @@ static void domain_deinit(int domain) {
   pthread_mutex_lock(&hlist_lookup(domain)->mut);
   hlist_lookup(domain)->state = FASTRPC_DOMAIN_STATE_CLEAN;
   pthread_mutex_unlock(&hlist_lookup(domain)->mut);
+  hlist_lookup(domain)->deinit_started = 0;
+  pthread_mutex_unlock(&hlist_lookup(domain)->deinit_mut);
 }
 
 /*
@@ -4508,16 +4605,20 @@ bail:
   return INVALID_HANDLE;
 }
 
-static int domain_init(int domain, int *dev) {
+int domain_init(int domain, int *dev) {
   int nErr = AEE_SUCCESS, dom = GET_DOMAIN_FROM_EFFEC_DOMAIN_ID(domain), mut_locked = 0;
   remote_handle64 panic_handle = 0;
   struct err_codes *err_codes_to_send = NULL;
 
+  // Serialize against a concurrent domain_deinit() on the same domain for
+  // the whole bring-up, not just the individual field updates below.
+  pthread_mutex_lock(&hlist_lookup(domain)->deinit_mut);
   pthread_mutex_lock(&hlist_lookup(domain)->mut);
   mut_locked = 1;
   if (hlist_lookup(domain)->state != FASTRPC_DOMAIN_STATE_CLEAN) {
     *dev = hlist_lookup(domain)->dev;
     pthread_mutex_unlock(&hlist_lookup(domain)->mut);
+    pthread_mutex_unlock(&hlist_lookup(domain)->deinit_mut);
     mut_locked = 0;
     return AEE_SUCCESS;
   }
@@ -4603,6 +4704,8 @@ bail:
       pthread_mutex_unlock(&hlist_lookup(domain)->mut);
       mut_locked = 0;
     }
+    // Release before domain_deinit() re-acquires the same mutex.
+    pthread_mutex_unlock(&hlist_lookup(domain)->deinit_mut);
     domain_deinit(domain);
     if (hlist_table_ready) {
       FARF(ERROR, "Error 0x%x: %s (%d) failed for domain %d (errno %s)\n", nErr,
@@ -4611,6 +4714,7 @@ bail:
     *dev = -1;
     return nErr;
   }
+  pthread_mutex_unlock(&hlist_lookup(domain)->deinit_mut);
   if (hlist_table_ready) {
     FARF(RUNTIME_RPC_LOW, "Done %s with dev %d, err %d", __func__,
          hlist_lookup(domain)->dev, nErr);
@@ -4657,6 +4761,7 @@ static void fastrpc_apps_user_deinit(void) {
   deinit_process_signals();
   fastrpc_notif_deinit();
   apps_mem_table_deinit();
+  dspqueue_process_queues_deinit();
   fastrpc_wake_lock_deinit();
   fastrpc_log_deinit();
   fastrpc_mem_deinit();

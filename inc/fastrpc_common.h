@@ -186,6 +186,18 @@ int fastrpc_session_get(int domain);
   */
 int fastrpc_session_put(int domain);
 /**
+  * @brief pin/unpin a session for a multi-domain context so the shared session
+  *  is not torn down by remote_handle64_close() while a context still needs it
+  */
+void fastrpc_session_pin(int domain);
+void fastrpc_session_unpin(int domain);
+/**
+  * @brief in-flight guard held during multi-domain context creation so a
+  *  concurrent handle close cannot tear a member session down mid-setup
+  */
+void fastrpc_session_open_ref_get(int domain);
+void fastrpc_session_open_ref_put(int domain);
+/**
   * @brief returns the device node opened for specific domain
   */
 int fastrpc_session_dev(int domain, int *dev);

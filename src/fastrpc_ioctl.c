@@ -8,6 +8,7 @@
 #include "fastrpc_internal.h"
 #include "fastrpc_notif.h"
 #include "remote.h"
+#include <errno.h>
 #include <sys/ioctl.h>
 
 int ioctl_init(int dev, uint32_t flags, int attr, unsigned char *shell, int shelllen,
@@ -211,11 +212,30 @@ int ioctl_optimization(int dev, uint32_t max_concurrency) {
   return AEE_EUNSUPPORTED;
 }
 
-int ioctl_mdctx_manage(int dev, int req, void *user_ctx,
-	unsigned int *domain_ids, unsigned int num_domain_ids, uint64_t *ctx)
+int ioctl_mdctx_manage(int dev, int req, int *fds, unsigned int num_fds,
+	uint64_t *ctx)
 {
-	// TODO: Implement this for opensource
-	return AEE_EUNSUPPORTED;
+	struct fastrpc_ioctl_mdctx_manage manage = {0};
+	int ioErr = AEE_SUCCESS;
+
+	manage.req = req;
+	if (req == FASTRPC_MDCTX_SETUP) {
+		manage.fds = (uint64_t)(uintptr_t)fds;
+		manage.num_fds = num_fds;
+	} else if (req == FASTRPC_MDCTX_REMOVE) {
+		manage.ctx = *ctx;
+	} else {
+		return AEE_EUNSUPPORTED;
+	}
+
+	errno = 0;
+	ioErr = ioctl(dev, FASTRPC_IOCTL_MDCTX_MANAGE, (unsigned long)&manage);
+	if (!ioErr && req == FASTRPC_MDCTX_SETUP)
+		*ctx = manage.ctx;
+	if (ioErr)
+		ioErr = convert_kernel_to_user_error(ioErr, errno);
+
+	return ioErr;
 }
 
 int fastrpc_async_get_status(fastrpc_async_jobid jobid, int timeout_us,
