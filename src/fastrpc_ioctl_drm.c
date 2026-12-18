@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,9 +67,102 @@ static inline void fastrpc_scratch_wc_drain(void) {
 
 static int import_fd_to_gem_handle(int dev, int fd, uint32_t *handle_out);
 static int close_gem_handle(int dev, uint32_t handle);
+static int alloc_gem_handle(int dev, size_t size, uint32_t *handle_out);
 static int scratch_gem_alloc(int dev, size_t size, uint32_t *handle_out,
                              void **virt_out);
 static void scratch_gem_free(int dev, uint32_t handle, void *virt, size_t size);
+
+/*
+ * The kernel names a DSP mapping by the map_handle DRM_IOCTL_QDA_REMOTE_MMAP
+ * returns, and DRM_IOCTL_QDA_REMOTE_MUNMAP takes only that handle. The
+ * callers of ioctl_munmap() still describe a mapping the legacy way, by fd
+ * and/or the address the DSP returned, so this table translates between the
+ * two. An entry is added only once the kernel has made the mapping, and is
+ * removed only once the kernel has dropped it.
+ */
+struct qda_map_entry {
+  struct qda_map_entry *next;
+  int dev;
+  uint32_t request;
+  int fd;
+  uint64_t vaddrout;
+  uint32_t map_handle;
+};
+
+static struct qda_map_entry *qda_map_list;
+static pthread_mutex_t qda_map_mut = PTHREAD_MUTEX_INITIALIZER;
+
+static int qda_map_add(int dev, uint32_t request, int fd, uint64_t vaddrout,
+                       uint32_t map_handle)
+{
+  struct qda_map_entry *e = calloc(1, sizeof(*e));
+
+  if (!e)
+    return -1;
+
+  e->dev = dev;
+  e->request = request;
+  e->fd = fd;
+  e->vaddrout = vaddrout;
+  e->map_handle = map_handle;
+
+  pthread_mutex_lock(&qda_map_mut);
+  e->next = qda_map_list;
+  qda_map_list = e;
+  pthread_mutex_unlock(&qda_map_mut);
+
+  return 0;
+}
+
+/*
+ * Take the entry matching @request on @dev off the list. A MEM_MAP mapping is
+ * matched by fd and, when @match_vaddr is set, by address; a plain MMAP
+ * mapping by address alone. The caller owns the entry afterwards and either
+ * frees it or puts it back with qda_map_put_back().
+ */
+static struct qda_map_entry *qda_map_take(int dev, uint32_t request, int fd,
+                                          uint64_t vaddr, int match_vaddr)
+{
+  struct qda_map_entry **pp, *e = NULL;
+
+  pthread_mutex_lock(&qda_map_mut);
+  for (pp = &qda_map_list; *pp; pp = &(*pp)->next) {
+    struct qda_map_entry *cur = *pp;
+
+    if (cur->dev != dev || cur->request != request)
+      continue;
+    if (request == QDA_REQUEST_MEM_MAP &&
+        (cur->fd != fd || (match_vaddr && cur->vaddrout != vaddr)))
+      continue;
+    if (request == QDA_REQUEST_MMAP && cur->vaddrout != vaddr)
+      continue;
+
+    *pp = cur->next;
+    e = cur;
+    break;
+  }
+  pthread_mutex_unlock(&qda_map_mut);
+
+  return e;
+}
+
+static void qda_map_put_back(struct qda_map_entry *e)
+{
+  pthread_mutex_lock(&qda_map_mut);
+  e->next = qda_map_list;
+  qda_map_list = e;
+  pthread_mutex_unlock(&qda_map_mut);
+}
+
+static int qda_unmap_handle(int dev, uint32_t map_handle)
+{
+  struct drm_qda_mem_unmap unmap;
+
+  memset(&unmap, 0, sizeof(unmap));
+  unmap.map_handle = map_handle;
+
+  return ioctl(dev, DRM_IOCTL_QDA_REMOTE_MUNMAP, &unmap);
+}
 
 /*
  * import_fd_to_gem_handle() - Import a DMA-BUF fd into the QDA device as a GEM handle
@@ -116,16 +210,15 @@ static int close_gem_handle(int dev, uint32_t handle)
  * The scratch buffer MUST be created on the very same DRM file (@dev) that
  * issues DRM_IOCTL_QDA_REMOTE_INVOKE.
  *
- * The QDA driver assigns an IOMMU device per drm_file (keyed by the opening
- * task's pid, see qda_open()/qda_memory_manager_assign_device()), and
- * qda_dma_alloc() folds that device's stream ID into the buffer address as
- * (sid << 32) at *allocation* time.  process_fd_buffer() then reports this
- * allocation-time dma_addr to the DSP verbatim (plus the page-aligned vma
- * offset).  Consequently, a scratch buffer allocated from any *other* fd --
- * e.g. rpcmem's global qdafd, which is opened on a different device node
- * and/or a different thread than the invoke fd -- can carry a SID belonging to
- * a different IOMMU context than the invoke session, and the DSP will
- * translate those pages in the wrong context.
+ * The QDA driver assigns one SMMU context bank per drm_file (see
+ * qda_open()/qda_memory_manager_assign_device()), and a buffer's DSP-visible
+ * address carries the stream ID of the bank it was allocated from -- the
+ * driver folds that stream ID in when it packs an address into a message.
+ * Consequently, a scratch buffer allocated from any *other* fd -- e.g.
+ * rpcmem's global qdafd, which is opened on a different device node and/or a
+ * different thread than the invoke fd -- belongs to a different context bank
+ * than the invoke session, so the address handed to the DSP names that other
+ * bank and the DSP translates those pages in the wrong context.
  *
  * Allocating here on @dev places the scratch buffer in exactly the same IOMMU
  * context as ctx->msg (the message GEM, which the driver creates with the
@@ -176,6 +269,32 @@ static int scratch_gem_alloc(int dev, size_t size, uint32_t *handle_out,
 
   *handle_out = gem_create.handle;
   *virt_out = virt;
+  return 0;
+}
+
+/*
+ * alloc_gem_handle() - Allocate a GEM object on @dev without mapping it
+ *
+ * For a mapping the DSP backs with memory the caller never touches from the
+ * CPU, so there is nothing to mmap: only the handle is needed, to name the
+ * buffer in the mapping request.  The allocation lands in @dev's context
+ * bank, which is the one the mapping request is issued from.
+ *
+ * Returns 0 on success, -1 on failure.
+ */
+static int alloc_gem_handle(int dev, size_t size, uint32_t *handle_out)
+{
+  struct drm_qda_gem_create gem_create;
+
+  memset(&gem_create, 0, sizeof(gem_create));
+  gem_create.size = size;
+  if (ioctl(dev, DRM_IOCTL_QDA_GEM_CREATE, &gem_create) != 0) {
+    FARF(ERROR, "%s: DRM_IOCTL_QDA_GEM_CREATE failed for size %zu (errno %d)",
+         __func__, size, errno);
+    return -1;
+  }
+
+  *handle_out = gem_create.handle;
   return 0;
 }
 
@@ -284,9 +403,9 @@ int ioctl_invoke(int dev, int req, remote_handle handle, uint32_t sc, void *pra,
     if (scratch_needed > 0) {
       /*
        * Allocate a single contiguous scratch GEM on this invoke fd.  This
-       * keeps the buffer in the invoke session's IOMMU context (same as the
-       * driver's message GEM), which is required because process_fd_buffer()
-       * forwards the allocation-time dma_addr (including sid<<32) to the DSP.
+       * keeps the buffer in the invoke session's context bank, the same one
+       * the driver's message GEM comes from, which is required because the
+       * address the DSP is given carries that bank's stream ID.
        */
       if (scratch_gem_alloc(dev, scratch_needed, &scratch_gem_handle,
                             &scratch_buf) != 0) {
@@ -352,7 +471,7 @@ int ioctl_invoke(int dev, int req, remote_handle handle, uint32_t sc, void *pra,
 
   invoke.handle = handle;
   invoke.sc = sc;
-  invoke.args = (uint64_t)qda_args;
+  invoke.args = (uint64_t)(uintptr_t)qda_args;
 
   /*
    * Ensure all IN-data written into the write-combine scratch mapping above
@@ -420,9 +539,17 @@ int ioctl_init(int dev, uint32_t flags, int attr, unsigned char *shell, int shel
     ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_SESSION_ATTACH, &attach);
     break;
   case FASTRPC_INIT_CREATE_STATIC:
-    /* memlen is unused: the kernel takes the Audio PD heap from the DT */
+    /*
+     * memlen is unused: the kernel takes the Audio PD heap from the DT.
+     * The name is carried inline; @attach is zeroed, so the bytes past
+     * @namelen are already zero as the kernel requires.
+     */
+    if (!shell || shelllen <= 0 || (size_t)shelllen > sizeof(attach.name)) {
+      FARF(ERROR, "ERROR: %s Invalid static PD name length %d", __func__, shelllen);
+      return AEE_EBADPARM;
+    }
     attach.pd_type = QDA_ATTACH_AUDIO_PD;
-    attach.name = (uint64_t)(uintptr_t)shell;
+    memcpy(attach.name, shell, (size_t)shelllen);
     attach.namelen = shelllen;
     ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_SESSION_ATTACH, &attach);
     break;
@@ -478,113 +605,139 @@ int ioctl_mmap(int dev, int req, uint32_t flags, int attr, int fd, int offset,
   struct drm_qda_mem_map qda_map = {0};
   uint32_t gem_handle = 0;
 
+  if (req != MEM_MAP && req != MMAP && req != MMAP_64) {
+    FARF(ERROR, "ERROR: %s Invalid request passed %d", __func__, req);
+    return AEE_EBADPARM;
+  }
+
+  /*
+   * @offset is signed here but reaches the kernel in a __u64, so a negative
+   * value would sign-extend into a huge offset that the kernel rejects with
+   * a confusing -EINVAL.  Catch it at the call site instead.
+   */
+  if (offset < 0) {
+    FARF(ERROR, "ERROR: %s Negative offset %d passed", __func__, offset);
+    return AEE_EBADPARM;
+  }
+
   /* Import DMA-BUF fd to GEM handle; driver only accepts GEM handles */
   if (fd > 0) {
     if (import_fd_to_gem_handle(dev, fd, &gem_handle) != 0) {
       FARF(ERROR, "ERROR: %s Failed to import fd %d to GEM handle", __func__, fd);
       return AEE_EFAILED;
     }
+  } else {
+    /*
+     * ADSP_MMAP_ADD_PAGES asks the DSP for a region backed by memory the
+     * caller does not supply, so there is no fd to import.  The driver this
+     * replaces allocated that buffer inside the kernel
+     * (fastrpc_req_mmap(), drivers/misc/fastrpc.c), and its
+     * ioctl takes no handle at all.  The accel UAPI names every buffer by
+     * GEM handle instead, so the allocation happens here and the mapping
+     * then holds its own reference on it.
+     */
+    if (len == 0) {
+      FARF(ERROR, "ERROR: %s Zero-length mapping with no fd", __func__);
+      return AEE_EBADPARM;
+    }
+
+    if (alloc_gem_handle(dev, len, &gem_handle) != 0) {
+      FARF(ERROR, "ERROR: %s Failed to allocate %zu bytes for an fd-less mapping",
+           __func__, len);
+      return AEE_ENOMEMORY;
+    }
   }
 
-  switch (req) {
-  case MEM_MAP: {
+  qda_map.flags = flags;
+  qda_map.handle = gem_handle;
+  qda_map.vaddrin = (uint64_t)vaddrin;
+  qda_map.size = len;
+
+  if (req == MEM_MAP) {
     /* Handle-based mapping with attributes */
     qda_map.request = QDA_REQUEST_MEM_MAP;
-    qda_map.flags = flags;
-    qda_map.handle = gem_handle;
     qda_map.dsp_handle = fd;
     qda_map.attrs = attr;
-    qda_map.offset = offset;
-    qda_map.vaddrin = (uint64_t)vaddrin;
-    qda_map.size = len;
-
-    ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_MMAP, &qda_map);
-    if (ioErr != 0) {
-      FARF(ERROR, "%s: FAILED DRM_IOCTL_QDA_REMOTE_MMAP (MEM_MAP), ioErr=%d", __func__, ioErr);
-    } else {
-      FARF(ALWAYS, "%s: MEM_MAP successful, vaddrout=0x%llx", __func__, qda_map.vaddrout);
-    }
-    *vaddrout = qda_map.vaddrout;
-  } break;
-  case MMAP:
-  case MMAP_64: {
-    /* Legacy mapping operation */
+    qda_map.offset = (uint64_t)(uint32_t)offset;
+  } else {
+    /* Plain mapping: the kernel rejects attrs, offset and dsp_handle */
     qda_map.request = QDA_REQUEST_MMAP;
-    qda_map.flags = flags;
-    qda_map.handle = gem_handle;
-    qda_map.dsp_handle = fd;
-    qda_map.vaddrin = (uint64_t)vaddrin;
-    qda_map.size = len;
-    /* attrs and offset remain 0 for legacy */
-
-    ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_MMAP, &qda_map);
-    if (ioErr != 0) {
-      FARF(ERROR, "%s: FAILED DRM_IOCTL_QDA_REMOTE_MMAP (MMAP_64), ioErr=%d", __func__, ioErr);
-    } else {
-      FARF(ALWAYS, "%s: MMAP_64 successful, vaddrout=0x%llx", __func__, qda_map.vaddrout);
-    }
-    *vaddrout = qda_map.vaddrout;
-  } break;
-  default:
-    FARF(ERROR, "ERROR: %s Invalid request passed %d", __func__, req);
-    ioErr = AEE_EBADPARM;
-    break;
   }
+
+  ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_MMAP, &qda_map);
+  {
+    int saved_errno = errno;
+
+    /* The mapping holds its own reference on the buffer */
+    if (gem_handle)
+      close_gem_handle(dev, gem_handle);
+    errno = saved_errno;
+  }
+  if (ioErr != 0) {
+    FARF(ERROR, "%s: FAILED DRM_IOCTL_QDA_REMOTE_MMAP (req %d), ioErr=%d errno=%d",
+         __func__, req, ioErr, errno);
+    return ioErr;
+  }
+
+  if (qda_map_add(dev, qda_map.request, fd, qda_map.vaddrout, qda_map.map_handle) != 0) {
+    /* The mapping could never be unmapped by address, so take it down now */
+    FARF(ERROR, "%s: Failed to record map handle %u", __func__, qda_map.map_handle);
+    qda_unmap_handle(dev, qda_map.map_handle);
+    return AEE_ENOMEMORY;
+  }
+
+  FARF(ALWAYS, "%s: map successful (req %d), vaddrout=0x%llx, map_handle=%u",
+       __func__, req, qda_map.vaddrout, qda_map.map_handle);
+  *vaddrout = qda_map.vaddrout;
 
   return ioErr;
 }
 
+/*
+ * The kernel recorded the address, length and request type when it made the
+ * mapping, so only the map_handle is passed back; @attr, @buf and @len are
+ * not needed. MUNMAP_FD names the mapping by fd alone.
+ */
 int ioctl_munmap(int dev, int req, int attr, void *buf, int fd, int len,
                  uint64_t vaddr) {
-  int ioErr = AEE_SUCCESS;
-  struct drm_qda_mem_unmap qda_unmap = {0};
-  uint32_t gem_handle = 0;
-
-  /* Import DMA-BUF fd to GEM handle; driver only accepts GEM handles */
-  if (fd > 0) {
-    if (import_fd_to_gem_handle(dev, fd, &gem_handle) != 0) {
-      FARF(ERROR, "ERROR: %s Failed to import fd %d to GEM handle", __func__, fd);
-      return AEE_EFAILED;
-    }
-  }
+  struct qda_map_entry *e;
+  int ioErr;
 
   switch (req) {
   case MEM_UNMAP:
-  case MUNMAP_FD: {
-    /* Handle-based unmapping with attributes */
-    qda_unmap.request = QDA_REQUEST_MEM_UNMAP;
-    qda_unmap.dsp_handle = fd;
-    qda_unmap.vaddr = vaddr;
-    qda_unmap.size = len;
-
-    ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_MUNMAP, &qda_unmap);
-    if (ioErr != 0) {
-      FARF(ERROR, "%s: FAILED DRM_IOCTL_QDA_REMOTE_MUNMAP (MEM_UNMAP), ioErr=%d", __func__, ioErr);
-    } else {
-      FARF(ALWAYS, "%s: MEM_UNMAP successful", __func__);
-    }
-  } break;
+    e = qda_map_take(dev, QDA_REQUEST_MEM_MAP, fd, vaddr, 1);
+    break;
+  case MUNMAP_FD:
+    e = qda_map_take(dev, QDA_REQUEST_MEM_MAP, fd, 0, 0);
+    break;
   case MUNMAP:
-  case MUNMAP_64: {
-    /* Legacy unmapping operation */
-    qda_unmap.request = QDA_REQUEST_MUNMAP;
-    qda_unmap.vaddrout = vaddr;
-    qda_unmap.size = len;
-
-    ioErr = ioctl(dev, DRM_IOCTL_QDA_REMOTE_MUNMAP, &qda_unmap);
-    if (ioErr != 0) {
-      FARF(ERROR, "%s: FAILED DRM_IOCTL_QDA_REMOTE_MUNMAP (MUNMAP_64), ioErr=%d", __func__, ioErr);
-    } else {
-      FARF(ALWAYS, "%s: MUNMAP_64 successful", __func__);
-    }
-  } break;
+  case MUNMAP_64:
+    e = qda_map_take(dev, QDA_REQUEST_MMAP, -1, vaddr, 1);
+    break;
   default:
     FARF(ERROR, "ERROR: %s Invalid request passed %d", __func__, req);
-    ioErr = AEE_EBADPARM;
-    break;
+    return AEE_EBADPARM;
   }
 
-  return ioErr;
+  if (!e) {
+    FARF(ERROR, "%s: No mapping recorded for req %d, fd %d, vaddr 0x%llx",
+         __func__, req, fd, (unsigned long long)vaddr);
+    return AEE_EBADPARM;
+  }
+
+  ioErr = qda_unmap_handle(dev, e->map_handle);
+  if (ioErr != 0) {
+    /* The DSP still has the mapping, so keep it recorded for a retry */
+    FARF(ERROR, "%s: FAILED DRM_IOCTL_QDA_REMOTE_MUNMAP (req %d, map_handle %u), ioErr=%d errno=%d",
+         __func__, req, e->map_handle, ioErr, errno);
+    qda_map_put_back(e);
+    return ioErr;
+  }
+
+  FARF(ALWAYS, "%s: unmap successful (req %d, map_handle %u)", __func__, req, e->map_handle);
+  free(e);
+
+  return AEE_SUCCESS;
 }
 
 int ioctl_getinfo(int dev, uint32_t *info) {
@@ -609,7 +762,7 @@ int ioctl_getdspinfo(int dev, int domain, uint32_t attr, uint32_t *capability) {
   }
 
   info.query_type = QDA_QUERY_DSP_CAPABILITIES;
-  info.cap.attribute_id = attr;
+  info.payload.cap.attribute_id = attr;
 
   ioErr = ioctl(dev, DRM_IOCTL_QDA_QUERY, &info);
   if (ioErr != 0) {
@@ -617,7 +770,7 @@ int ioctl_getdspinfo(int dev, int domain, uint32_t attr, uint32_t *capability) {
     return ioErr;
   }
 
-  *capability = info.cap.capability;
+  *capability = info.payload.cap.capability;
   return ioErr;
 }
 
@@ -635,8 +788,9 @@ int ioctl_control(int dev, int req, void *c) {
   if (req != FASTRPC_POLL_MODE || !opt)
     return AEE_EUNSUPPORTED;
 
+  /* @option is zeroed, so the reserved payload is zero as the kernel requires */
   option.request_id = QDA_SET_OPTION_POLL_MODE;
-  option.value = (opt->value) ? QDA_POLL_MODE_ENABLE : QDA_POLL_MODE_DISABLE;
+  option.payload.value = (opt->value) ? QDA_POLL_MODE_ENABLE : QDA_POLL_MODE_DISABLE;
 
   return ioctl(dev, DRM_IOCTL_QDA_SET_OPTION, &option);
 }

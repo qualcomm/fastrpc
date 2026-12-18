@@ -107,7 +107,7 @@ static int query_device_type(const char *dev_path, char *dsp_type_name, size_t n
     }
 
     // Kernel provides DSP name directly as a string
-    strlcpy(dsp_type_name, (const char *)info.dsp_name, name_len);
+    strlcpy(dsp_type_name, (const char *)info.payload.dsp_name, name_len);
 
     FARF(RUNTIME_RPC_HIGH, "Device %s: name=%s", dev_path, dsp_type_name);
     

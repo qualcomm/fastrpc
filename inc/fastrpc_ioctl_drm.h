@@ -116,10 +116,6 @@ extern "C" {
 #define QDA_REQUEST_MMAP	1	/* Map a whole buffer */
 #define QDA_REQUEST_MEM_MAP	2	/* Map a region of a buffer, with attributes */
 
-/* Request types for drm_qda_mem_unmap.request */
-#define QDA_REQUEST_MUNMAP	1
-#define QDA_REQUEST_MEM_UNMAP	2
-
 struct fastrpc_invoke_args {
 	__u64 ptr; /* pointer to invoke address*/
 	__u64 length; /* size*/
@@ -187,26 +183,38 @@ struct drm_qda_init_create {
 	__u64 file;
 };
 
-/* struct drm_qda_mem_map - Parameters for mapping a buffer into the DSP */
+/*
+ * struct drm_qda_mem_map - Parameters for mapping a buffer into the DSP
+ *
+ * QDA_REQUEST_MMAP uses @handle, @flags, @vaddrin, @size and @vaddrout;
+ * @attrs, @offset and @dsp_handle must be zero for it. QDA_REQUEST_MEM_MAP
+ * uses every field. @map_handle must be zero on input and names the mapping
+ * on output; it is what DRM_IOCTL_QDA_REMOTE_MUNMAP takes. The mapping holds
+ * its own reference on the buffer, so @handle may be closed afterwards.
+ */
 struct drm_qda_mem_map {
 	__u32 request;
 	__u32 flags;
 	__u32 handle;
 	__u32 attrs;
-	__u32 offset;
 	__s32 dsp_handle;
+	__u32 map_handle;
+	__u64 offset;
 	__u64 vaddrin;
 	__u64 size;
 	__u64 vaddrout;
 };
 
-/* struct drm_qda_mem_unmap - Parameters for removing a DSP mapping */
+/*
+ * struct drm_qda_mem_unmap - Parameters for removing a DSP mapping
+ *
+ * Names the mapping by the @map_handle DRM_IOCTL_QDA_REMOTE_MMAP returned;
+ * the kernel recorded the address, length and request type itself.
+ * @pad must be zero.
+ */
 struct drm_qda_mem_unmap {
-	__u32 request;
-	__s32 dsp_handle;
-	__u64 vaddr;
-	__u64 vaddrout;
-	__u64 size;
+	__u32 map_handle;
+	__u32 pad;
 };
 
 /**
@@ -256,34 +264,24 @@ struct fastrpc_ioctl_control {
 #define QDA_QUERY_DSP_NAME		1
 #define QDA_QUERY_DSP_CAPABILITIES	2
 
-/**
- * struct drm_qda_capability_query - DSP capability query parameters
- * @attribute_id: DSP attribute to query (input)
- * @capability: Value of the queried attribute (output)
- */
-struct drm_qda_capability_query {
-	__u32 attribute_id;
-	__u32 capability;
-};
-
-/**
+/*
  * struct drm_qda_query - Device information query structure
- * @query_type: Type of query (input)
- * @dsp_name: Null-terminated name of the DSP (returned when query_type is
- *            QDA_QUERY_DSP_NAME)
- * @cap: DSP capability query parameters (used when query_type is
- *       QDA_QUERY_DSP_CAPABILITIES)
  *
- * This structure is used with DRM_IOCTL_QDA_QUERY to query device attributes
- * based on @query_type. @dsp_name and @cap are mutually exclusive, since
- * only one query is made per call.
+ * One query per call, selected by @query_type. The bytes of @payload the
+ * query does not use must be zero (-EINVAL otherwise); @payload.reserved
+ * fixes the size at 32 bytes so adding a query type does not change the
+ * ioctl number.
  */
 struct drm_qda_query {
 	__u32 query_type;
 	union {
 		__u8 dsp_name[16];
-		struct drm_qda_capability_query cap;
-	};
+		struct {
+			__u32 attribute_id;
+			__u32 capability;
+		} cap;
+		__u8 reserved[28];
+	} payload;
 };
 
 /* Protection domain types for drm_qda_remote_attach */
@@ -291,33 +289,40 @@ struct drm_qda_query {
 #define QDA_ATTACH_SENSORS_PD	2
 #define QDA_ATTACH_AUDIO_PD	3
 
-/**
+/*
  * struct drm_qda_remote_attach - Attach to a DSP-resident protection domain
- * @pd_type: Protection domain to attach to (QDA_ATTACH_*_PD)
- * @namelen: Length of @name in bytes, including any NUL terminator (only
- *           for QDA_ATTACH_AUDIO_PD; must be 0 otherwise)
- * @name: Pointer to the name of the static PD to attach to (only for
- *        QDA_ATTACH_AUDIO_PD; must be 0 otherwise)
  *
- * Used with DRM_IOCTL_QDA_REMOTE_SESSION_ATTACH. Requires CAP_SYS_ADMIN.
+ * @name is carried inline. For QDA_ATTACH_AUDIO_PD, @namelen counts the
+ * terminating NUL, which must be the only NUL in the name, and the bytes of
+ * @name past @namelen must be zero. For Root and Sensors, @namelen must be 0
+ * and @name all zero. Requires CAP_SYS_ADMIN.
  */
 struct drm_qda_remote_attach {
 	__u32 pd_type;
 	__u32 namelen;
-	__u64 name;
+	__u8 name[64];
 };
 
 /* Request IDs for drm_qda_set_option.request_id */
 #define QDA_SET_OPTION_POLL_MODE	1
 
-/* Values for drm_qda_set_option.value with QDA_SET_OPTION_POLL_MODE */
+/* Values for drm_qda_set_option.payload.value with QDA_SET_OPTION_POLL_MODE */
 #define QDA_POLL_MODE_DISABLE	0
 #define QDA_POLL_MODE_ENABLE	1
 
-/* struct drm_qda_set_option - Set a per-session option */
+/*
+ * struct drm_qda_set_option - Set a per-file option
+ *
+ * The bytes of @payload the option does not use must be zero;
+ * @payload.reserved fixes the size at 32 bytes so adding an option does not
+ * change the ioctl number.
+ */
 struct drm_qda_set_option {
 	__u32 request_id;
-	__u32 value;
+	union {
+		__u32 value;
+		__u8 reserved[28];
+	} payload;
 };
 
 /* DRM IOCTLs for QDA */
