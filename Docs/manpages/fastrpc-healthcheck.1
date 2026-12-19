@@ -134,7 +134,9 @@ The command line was invalid, or an internal error occurred.
 DSP presence, name and running state.
 .TP
 .I /lib/firmware/
-DSP firmware images.
+DSP firmware images. On Linux, if the requested file is missing, the
+check also looks for .zst and .xz variants, in that order. Compressed
+images count toward online status but are not decoded for build IDs.
 .TP
 .I /usr/share/qcom/conf.d/
 Machine\-specific configuration giving the DSP library path. The

@@ -82,6 +82,10 @@ Firmware paths are normalized under a platform‑specific base location:
 The firmware base path in use is printed once at the top of the output so users
 can see where DSP firmware is being loaded from.
 
+On Linux, if the requested file is missing, the check also looks for
+`.zst` and then `.xz` variants. A compressed image counts toward **Online**
+when remoteproc is running. The check does not decompress it to extract a
+build ID, so it cannot confirm FastRPC offload support from that image.
 
 ---
 
