@@ -826,6 +826,26 @@ static const char* offload_block_reason(const dsp_t* d)
     return "-";
 }
 
+#ifndef ANDROID
+static bool compressed_firmware_present(const char* path)
+{
+    static const char* const suffixes[] = { ".zst", ".xz" };
+    char candidate[PATH_MAX];
+    struct stat st;
+
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+        int n = snprintf(candidate, sizeof(candidate), "%s%s", path, suffixes[i]);
+        if (n < 0 || (size_t)n >= sizeof(candidate))
+            continue;
+        if (stat(candidate, &st) == 0)
+            return S_ISREG(st.st_mode) && st.st_size > 0;
+        if (errno != ENOENT)
+            return false;
+    }
+    return false;
+}
+#endif
+
 static bool firmware_present_for(dsp_t* d)
 {
     d->fw_present = false;
@@ -836,11 +856,10 @@ static bool firmware_present_for(dsp_t* d)
         return false;
     }
 
+#ifdef ANDROID
     if (!path_exists(fw_path)) {
         return false;
     }
-
-#ifdef ANDROID
 
     if (find_android_fw_build_id(d,
             d->fw_build_id,
@@ -850,6 +869,17 @@ static bool firmware_present_for(dsp_t* d)
         d->fw_build_found = false;
     }
 #else
+    struct stat st;
+    if (stat(fw_path, &st) != 0) {
+        // Linux reports the requested name even when it loaded a compressed
+        // image. Count it for presence only, never scan compressed bytes for IDs.
+        if (errno == ENOENT)
+            d->fw_present = compressed_firmware_present(fw_path);
+        return d->fw_present;
+    }
+    if (!S_ISREG(st.st_mode))
+        return false;
+
     if (extract_crm_build_id(fw_path,
             d->fw_build_id,
             sizeof(d->fw_build_id))) {
