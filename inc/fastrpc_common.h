@@ -180,6 +180,9 @@ void fastrpc_session_close(int domain, int dev);
   *  used to identify whether there are any active remote calls for a specific domain
   */
 int fastrpc_session_get(int domain);
+/* Same reference contract, with a separate indication of domain teardown. */
+int fastrpc_listener_get(int domain, bool *deinitializing);
+bool fastrpc_defer_listener_badstate(int domain);
 /**
   * @brief decrements the reference count of the domain.
   *  used to identify whether there are any active remote calls for a specific domain

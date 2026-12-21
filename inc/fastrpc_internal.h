@@ -643,6 +643,8 @@ struct handle_list {
 	bool pd_dump;
 	int first_revrpc_done;
 	int disable_exit_logs;
+	bool last_close_pending; /* protected by mut */
+	bool listener_badstate_pending;
 	struct fastrpc_dsp_capabilities cap_info;
 	int trace_marker_fd;
 	/* Capability flag to check if mapping DMA handle through reverse RPC is supported */
