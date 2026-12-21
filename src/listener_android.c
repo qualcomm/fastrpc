@@ -166,7 +166,10 @@ static void listener(listener_config *me) {
         result = -1;
         goto invoke;
       } else if (nErr == (DSP_AEE_EOFFSET + AEE_EBADSTATE)) {
-          /* UserPD in irrecoverable bad state. Exit listener */
+          /* Only a primary wake after a successful reply can be a close.
+           * The exit caller reports the status once the RPC has returned. */
+          if (result == AEE_SUCCESS && fastrpc_defer_listener_badstate(domain))
+            nErr = AEE_SUCCESS;
           goto bail;
       }
       /* For any other error, retry once and exit if error seen again */
@@ -187,7 +190,16 @@ static void listener(listener_config *me) {
         goto bail;
       }
     }
-    FASTRPC_GET_REF(domain);
+    /* next2 can succeed while domain_deinit is waiting to join us. */
+    bool deinitializing = false;
+    nErr = fastrpc_listener_get(domain, &deinitializing);
+    if (nErr == AEE_ENOTINITIALIZED && deinitializing) {
+      FARF(RUNTIME_HIGH, "Listener stopping during deinit of domain %d", domain);
+      nErr = AEE_SUCCESS;
+      goto bail;
+    }
+    VERIFY(AEE_SUCCESS == nErr);
+    ref = 1;
     if (__builtin_smul_overflow(inBufsLenReq, 2, &bufs_len)) {
       FARF(ERROR,
            "Error: %s: overflow occurred while multiplying input buffer size: "

@@ -464,7 +464,7 @@ static bool fastrpc_notif_flag = false;
 static int fastrpc_trace = 0;
 
 static int domain_init(int domain, int *dev);
-static void domain_deinit(int domain);
+static void domain_deinit(int domain, bool last_close);
 static int close_device_node(int domain_id, int dev);
 static const char *get_domain_name_str(int domain_id);
 extern int apps_mem_table_init(void);
@@ -678,12 +678,19 @@ void fastrpc_session_close(int domain, int dev) {
 }
 
 int fastrpc_session_get(int domain) {
+  return fastrpc_listener_get(domain, NULL);
+}
+
+int fastrpc_listener_get(int domain, bool *deinitializing) {
+  if (deinitializing)
+    *deinitializing = false;
   int ref = -1;
   struct handle_list *hl = hlist_lookup(domain);
   do {
     if (hl) {
       pthread_mutex_lock(&hl->mut);
       if (hl->state == FASTRPC_DOMAIN_STATE_DEINIT) {
+        if (deinitializing) *deinitializing = true;
         pthread_mutex_unlock(&hl->mut);
         return AEE_ENOTINITIALIZED;
       }
@@ -1950,7 +1957,7 @@ bail:
       if (!hlist_lookup(domain)->domainsCount && !hlist_lookup(domain)->nondomainsCount) {
       /* Close session if there are no open remote handles */
       hlist_lookup(domain)->disable_exit_logs = 1;
-      domain_deinit(domain);
+      domain_deinit(domain, false);
     }
   }
   FASTRPC_ATRACE_END();
@@ -2177,7 +2184,7 @@ bail:
     FASTRPC_PUT_REF(domain);
     if (start_deinit) {
         hlist_lookup(domain)->disable_exit_logs = 1;
-        domain_deinit(domain);
+        domain_deinit(domain, nErr == AEE_SUCCESS);
     }
     if (nErr != AEE_SUCCESS) {
       if (is_process_exiting(domain))
@@ -3477,7 +3484,42 @@ static int attach_guestos(int domain) {
   return attach;
 }
 
-static void domain_deinit(int domain) {
+/* No lock is held over the remote exit or listener join. */
+static void begin_listener_close(struct handle_list *hl, bool last_close) {
+  pthread_mutex_lock(&hl->mut);
+  hl->last_close_pending = last_close && hl->state == FASTRPC_DOMAIN_STATE_INIT;
+  hl->listener_badstate_pending = false;
+  pthread_mutex_unlock(&hl->mut);
+}
+
+bool fastrpc_defer_listener_badstate(int domain) {
+  struct handle_list *hl = hlist_lookup(domain);
+  if (!hl) return false;
+  pthread_mutex_lock(&hl->mut);
+  bool defer = hl->last_close_pending && hl->state == FASTRPC_DOMAIN_STATE_INIT;
+  if (defer) hl->listener_badstate_pending = true;
+  pthread_mutex_unlock(&hl->mut);
+  return defer;
+}
+
+static void finish_listener_close(struct handle_list *hl, int domain, int exit_rc) {
+  pthread_mutex_lock(&hl->mut);
+  bool pending = hl->listener_badstate_pending;
+  bool tracked = hl->last_close_pending;
+  hl->last_close_pending = false;
+  hl->listener_badstate_pending = false;
+  hl->state = FASTRPC_DOMAIN_STATE_DEINIT;
+  pthread_mutex_unlock(&hl->mut);
+  if (tracked && exit_rc != AEE_SUCCESS) {
+    FARF(ERROR, "Error 0x%x: last close exit domain %d, listener status 0x%x",
+         exit_rc, domain, pending ? DSP_AEE_EOFFSET + AEE_EBADSTATE : 0);
+  } else if (pending) {
+    FARF(ALWAYS, "Listener badstate 0x%x during confirmed last close of domain %d",
+         DSP_AEE_EOFFSET + AEE_EBADSTATE, domain);
+  }
+}
+
+static void domain_deinit(int domain, bool last_close) {
   int olddev;
   remote_handle64 handle = 0;
   uint64_t t_kill;
@@ -3493,15 +3535,11 @@ static void domain_deinit(int domain) {
                            __func__, handle, domain, olddev);
 
     handle = get_adsp_current_process1_handle(domain);
-    if (handle != INVALID_HANDLE) {
-      adsp_current_process1_exit(handle);
-    } else {
-      adsp_current_process_exit();
-    }
-
-    pthread_mutex_lock(&hlist_lookup(domain)->mut);
-    hlist_lookup(domain)->state = FASTRPC_DOMAIN_STATE_DEINIT;
-    pthread_mutex_unlock(&hlist_lookup(domain)->mut);
+    struct handle_list *hl = hlist_lookup(domain);
+    begin_listener_close(hl, last_close);
+    int exit_rc = handle != INVALID_HANDLE ? adsp_current_process1_exit(handle)
+                                           : adsp_current_process_exit();
+    finish_listener_close(hl, domain, exit_rc);
 
     dspsignal_domain_deinit(domain);
     listener_android_domain_deinit(domain);
@@ -4396,7 +4434,7 @@ __attribute__((destructor)) static void close_dev(void) {
   FARF(RUNTIME_RPC_HIGH, "%s: unloading library %s", __func__,
        fastrpc_library[DEFAULT_DOMAIN_ID]);
   FOR_EACH_EFFECTIVE_DOMAIN_ID(i) {
-    domain_deinit(i);
+    domain_deinit(i, false);
   }
   deinit_fastrpc_dsp_lib_refcnt();
   pl_deinit();
@@ -4577,6 +4615,8 @@ static int domain_init(int domain, int *dev) {
   }
   fastrpc_perf_init(hlist_lookup(domain)->dev, domain);
   get_dsp_dma_reverse_rpc_map_capability(domain);
+  hlist_lookup(domain)->last_close_pending = false;
+  hlist_lookup(domain)->listener_badstate_pending = false;
   hlist_lookup(domain)->state = FASTRPC_DOMAIN_STATE_INIT;
   hlist_lookup(domain)->ref = 0;
   pthread_mutex_unlock(&hlist_lookup(domain)->mut);
@@ -4603,7 +4643,7 @@ bail:
       pthread_mutex_unlock(&hlist_lookup(domain)->mut);
       mut_locked = 0;
     }
-    domain_deinit(domain);
+    domain_deinit(domain, false);
     if (hlist_table_ready) {
       FARF(ERROR, "Error 0x%x: %s (%d) failed for domain %d (errno %s)\n", nErr,
            __func__, hlist_lookup(domain)->dev, domain, strerror(errno));
