@@ -94,6 +94,7 @@
                                                                     ///< object or parameter ( Parameter is in protected mode)
 #define AEE_ERPC                      (AEE_EOFFSET + 0x200)  ///< Error due to fastrpc implementation
 #define AEE_EFILE                     (AEE_EOFFSET + 0x201)  ///<File handling related error
+#define AEE_EPROCESSEXHAUSTED         (AEE_EOFFSET + 0x207)  ///< Process exhausted
 //NOTE: Used in both HLOS and DSP.
 #define AEE_ENOSUCH                   (39)                   ///< No such name, port, socket
 #define AEE_EINTERRUPTED              (46)                   ///< Waitable call is interrupted,
