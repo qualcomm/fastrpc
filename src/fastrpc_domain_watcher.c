@@ -40,6 +40,7 @@ typedef enum {
 } watcher_mode_t;
 
 typedef struct {
+	pid_t          owner_pid;
 	pthread_t      thread;
 	bool           thread_running;
 	int            exit_pipe[2];    /* [0]=read, [1]=write */
@@ -51,6 +52,7 @@ typedef struct {
 } fastrpc_dev_watcher_t;
 
 static fastrpc_dev_watcher_t g_poller = {
+	.owner_pid      = 0,
 	.thread         = 0,
 	.thread_running = false,
 	.exit_pipe      = {-1, -1},
@@ -263,6 +265,7 @@ void fastrpc_domain_watcher_init(const fastrpc_domain_watcher_config_t *cfg)
 	if (!cfg || !cfg->watch_dir || !cfg->rescan_fn || !cfg->handle_event_fn)
 		return;
 
+	g_poller.owner_pid = getpid();
 	g_poller.cfg = *cfg;
 
 	fastrpc_watcher_setup_mode();
@@ -282,21 +285,24 @@ void fastrpc_domain_watcher_init(const fastrpc_domain_watcher_config_t *cfg)
 
 void fastrpc_domain_watcher_deinit(void)
 {
-	if (g_poller.mode == WATCHER_MODE_INOTIFY &&
-	    g_poller.inotify_fd != -1 && g_poller.inotify_wd != -1) {
+	const bool owner = g_poller.owner_pid == getpid();
+
+	/* A fork child shares the parent's kernel objects, but has no watcher
+	 * thread. Only close its descriptor copies; do not disturb the parent. */
+	if (owner && g_poller.mode == WATCHER_MODE_INOTIFY &&
+	    g_poller.inotify_fd != -1 && g_poller.inotify_wd != -1)
 		inotify_rm_watch(g_poller.inotify_fd, g_poller.inotify_wd);
-		g_poller.inotify_wd = -1;
-	}
+	g_poller.inotify_wd = -1;
 
 	if (g_poller.exit_pipe[1] != -1) {
-		write(g_poller.exit_pipe[1], "x", 1);
+		if (owner)
+			write(g_poller.exit_pipe[1], "x", 1);
 		close(g_poller.exit_pipe[1]);
 		g_poller.exit_pipe[1] = -1;
 	}
-	if (g_poller.thread) {
+	if (owner && g_poller.thread)
 		pthread_join(g_poller.thread, NULL);
-		g_poller.thread = 0;
-	}
+	g_poller.thread = 0;
 	if (g_poller.exit_pipe[0] != -1) {
 		close(g_poller.exit_pipe[0]);
 		g_poller.exit_pipe[0] = -1;
@@ -305,6 +311,7 @@ void fastrpc_domain_watcher_deinit(void)
 		close(g_poller.inotify_fd);
 		g_poller.inotify_fd = -1;
 	}
+	g_poller.owner_pid      = 0;
 	g_poller.thread_running = false;
 	g_poller.domains_exist  = false;
 }
