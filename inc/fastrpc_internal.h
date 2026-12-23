@@ -185,6 +185,8 @@ bool fastrpc_get_domain_by_name(const char *name, size_t name_len,
 bool fastrpc_get_domain_by_logical_id(int logical_id, fastrpc_domain_internal *out);
 void fastrpc_domains_table_lock(void);
 void fastrpc_domains_table_unlock(void);
+void fastrpc_domains_atfork_prepare(void);
+void fastrpc_domains_atfork_resume(void);
 
 /*
  * Parses a device basename (e.g. "cdsp3", "gdsp1", "hpass", "adsp") of the

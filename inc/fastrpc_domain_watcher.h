@@ -37,6 +37,10 @@ void fastrpc_domain_watcher_init(const fastrpc_domain_watcher_config_t *cfg);
  * the watcher was never started. */
 void fastrpc_domain_watcher_deinit(void);
 
+/* Drops inherited watcher state in a fork child without touching the parent's
+ * thread, inotify watch, or exit pipe. */
+void fastrpc_domain_watcher_atfork_child(void);
+
 /* Marks that at least one domain has been seen, so the watcher can start
  * its quiet-period exit countdown. */
 void fastrpc_domain_watcher_mark_domains_exist(void);

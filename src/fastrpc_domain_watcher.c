@@ -308,3 +308,25 @@ void fastrpc_domain_watcher_deinit(void)
 	g_poller.thread_running = false;
 	g_poller.domains_exist  = false;
 }
+
+void fastrpc_domain_watcher_atfork_child(void)
+{
+	/* fork() leaves only the calling thread. Closing the child's descriptors
+	 * releases its references without removing the parent's inotify watch or
+	 * writing to the parent's exit pipe. */
+	if (g_poller.exit_pipe[0] != -1)
+		close(g_poller.exit_pipe[0]);
+	if (g_poller.exit_pipe[1] != -1)
+		close(g_poller.exit_pipe[1]);
+	if (g_poller.inotify_fd != -1)
+		close(g_poller.inotify_fd);
+
+	g_poller.thread         = 0;
+	g_poller.thread_running = false;
+	g_poller.exit_pipe[0]   = -1;
+	g_poller.exit_pipe[1]   = -1;
+	g_poller.domains_exist  = false;
+	g_poller.mode           = WATCHER_MODE_POLLING;
+	g_poller.inotify_fd     = -1;
+	g_poller.inotify_wd     = -1;
+}
