@@ -54,6 +54,19 @@ void fastrpc_domains_table_unlock(void)
 	pthread_mutex_unlock(&g_domain_table.mut);
 }
 
+void fastrpc_domains_atfork_prepare(void)
+{
+	pthread_mutex_lock(&g_domain_table.mut);
+	pthread_mutex_lock(&domain_status_notif_mut);
+}
+
+void fastrpc_domains_atfork_resume(void)
+{
+	/* The forking thread acquired both locks and survives in the child. */
+	pthread_mutex_unlock(&domain_status_notif_mut);
+	pthread_mutex_unlock(&g_domain_table.mut);
+}
+
 struct fastrpc_domain_hash_node *domain_table_add(int logical_id)
 {
 	struct fastrpc_domain_hash_node *node = NULL;

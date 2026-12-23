@@ -304,6 +304,18 @@ static void fastrpc_handle_dev_event(const char *filename, bool appeared)
 	fastrpc_notify_domain_status(domain_info);
 }
 
+static pthread_once_t watcher_once = PTHREAD_ONCE_INIT;
+static bool atfork_registered;
+
+static void fastrpc_devnode_atfork_child(void)
+{
+	pthread_once_t initial_once = PTHREAD_ONCE_INIT;
+
+	fastrpc_domain_watcher_atfork_child();
+	fastrpc_domains_atfork_resume();
+	watcher_once = initial_once;
+}
+
 static void fastrpc_devnode_watcher_start(void)
 {
 	static const fastrpc_domain_watcher_config_t cfg = {
@@ -313,6 +325,13 @@ static void fastrpc_devnode_watcher_start(void)
 		.handle_event_fn   = fastrpc_handle_dev_event,
 	};
 
+	if (!atfork_registered) {
+		if (pthread_atfork(fastrpc_domains_atfork_prepare,
+				   fastrpc_domains_atfork_resume,
+				   fastrpc_devnode_atfork_child) != 0)
+			return;
+		atfork_registered = true;
+	}
 	fastrpc_domain_watcher_init(&cfg);
 }
 
@@ -326,7 +345,6 @@ int fastrpc_discover_domains(void)
 {
 	DIR *dirp;
 	struct dirent *de;
-	static pthread_once_t watcher_once = PTHREAD_ONCE_INIT;
 	int seen_ids[FASTRPC_MAX_DISCOVERED_DOMAINS];
 	int seen_count = 0;
 	int i;
