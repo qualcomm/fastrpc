@@ -11,9 +11,6 @@ After building the application, the following files and directories need to be p
 3. **linux Directory**: Contains shared libraries for the Linux platform.
 4. **v68 Directory**: Contains skeletons for the v68 architecture version.
 5. **v75 Directory**: Contains skeletons for the v75 architecture version.
-6. **Base-test plugin (optional)**: `base_test` can install
-   `libbase_test.so` into the same plugin directory so its Unity suites are
-   discovered by this runner.
 
 ### Installing the Test
 
@@ -23,21 +20,6 @@ Use `make install` to install the libraries and the executable to the appropriat
 make install
 ```
 
-To add the CMake-based `base_test` suites to the installed runner, build them
-and install with the same prefix:
-
-```bash
-cmake -S base_test -B base_test/builddir \
-  -DFASTRPC_ROOT=.. \
-  -DQAIC_EXECUTABLE=/path/to/qaic
-cmake --build base_test/builddir --target base_test
-cmake --install base_test/builddir --prefix /usr/local
-```
-
-This installs `libbase_test.so` under
-`/usr/local/lib/fastrpc_test/`. The existing `fastrpc_test` `dlopen()` loop
-loads it and invokes its `run_test()` entry point like the other test modules.
-
 ## Running the Test
 
 To run the test application, use the following command:
@@ -45,6 +27,10 @@ To run the test application, use the following command:
 ```bash
 fastrpc_test -d 3 -U 1 -t linux -a v68
 ```
+
+When FastRPC is configured with `--enable-base-test`, `make install` also
+installs `libbase_test.so` and its skeleton, and `fastrpc_test` runs the
+base-test suite (see `base_test/README.md`) as one more example.
 
 ### Options
 

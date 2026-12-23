@@ -17,6 +17,7 @@
 #include "rpcmem.h"
 #include "test_utils.h"
 #include "unity_fixture.h"
+#include "test_runner/base_test_runner.h"
 
 #include <assert.h>
 #include <semaphore.h>
@@ -25,7 +26,7 @@
 #include <string.h>
 #include <time.h>
 
-/* Message types - must match fastrpc_test_imp.c */
+/* Message types - must match fastrpc_base_test_imp.c */
 #define MSG_BYTE_SQUARE 3
 #define MSG_BYTE_SQUARE_RESP 4
 
@@ -47,6 +48,8 @@ static void packet_cb(dspqueue_t queue, AEEResult error, void *context)
     uint32_t msg[2], flags, msg_len;
     struct dspqueue_buffer bufs[2];
     uint32_t num_bufs;
+
+    (void)error;
 
     while (1) {
         int ret = dspqueue_read_noblock(queue, &flags, 2, &num_bufs, bufs, sizeof(msg), &msg_len,
@@ -71,6 +74,7 @@ static void packet_cb(dspqueue_t queue, AEEResult error, void *context)
 static void error_cb(dspqueue_t queue, AEEResult error, void *context)
 {
     struct proc_ctx *c = (struct proc_ctx *)context;
+    (void)queue;
     c->failed = 1;
     snprintf(c->err, sizeof(c->err), "error_cb: 0x%x", error);
     sem_post(&c->done_sem);
@@ -164,7 +168,7 @@ TEST(DspQueueDataProcessingFlow, ProcessSingle)
     ret = dspqueue_export(queue, &dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_export");
 
-    ret = fastrpc_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(AEE_SUCCESS, ret, "dspqueue_start");
     g_dspqueue_feature_state.dsp_started = 1;
 
@@ -188,7 +192,7 @@ TEST(DspQueueDataProcessingFlow, ProcessSingle)
     TEST_ASSERT_TRUE_MESSAGE(verify_byte_square(buffers[0], buffers[1], buf_size),
                              "byte-square output mismatch");
 
-    fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
+    fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
     g_dspqueue_feature_state.dsp_started = 0;
     ret = dspqueue_close(queue);
     (void)ret;
@@ -200,8 +204,9 @@ TEST(DspQueueDataProcessingFlow, ProcessSingle)
         rpcmem_free(buffers[i]);
     }
 }
-TEST_CASE_TAGS(DspQueueDataProcessingFlow, ProcessSingle, "DspQueue", "feature", "positive",
-               "dspqueue_data_processing");
+TEST_CASE_METADATA(DspQueueDataProcessingFlow, ProcessSingle,
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_data_processing")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /*
  * ProcessMultiple - NUM_OPS byte-square requests with buffer reuse.
@@ -250,7 +255,7 @@ TEST(DspQueueDataProcessingFlow, ProcessMultiple)
     ret = dspqueue_export(queue, &dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
 
-    ret = fastrpc_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
+    ret = fastrpc_base_test_dspqueue_start(g_dspqueue_feature_state.dspqueue_rpc_handle, dsp_queue_id);
     TEST_ASSERT_EQUAL_HEX32(AEE_SUCCESS, ret);
     g_dspqueue_feature_state.dsp_started = 1;
 
@@ -273,7 +278,7 @@ TEST(DspQueueDataProcessingFlow, ProcessMultiple)
     TEST_ASSERT_FALSE_MESSAGE(c.failed, c.err);
     TEST_ASSERT_EQUAL_UINT_MESSAGE(NUM_OPS, c.num_squares, "response count");
 
-    fastrpc_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
+    fastrpc_base_test_dspqueue_stop(g_dspqueue_feature_state.dspqueue_rpc_handle, &process_time);
     g_dspqueue_feature_state.dsp_started = 0;
     ret = dspqueue_close(queue);
     (void)ret;
@@ -285,8 +290,9 @@ TEST(DspQueueDataProcessingFlow, ProcessMultiple)
         rpcmem_free(buffers[i]);
     }
 }
-TEST_CASE_TAGS(DspQueueDataProcessingFlow, ProcessMultiple, "DspQueue", "feature", "positive",
-               "dspqueue_data_processing");
+TEST_CASE_METADATA(DspQueueDataProcessingFlow, ProcessMultiple,
+                   TEST_METADATA_TAGS("DspQueue", "feature", "positive", "dspqueue_data_processing")
+                   TEST_METADATA_CORES(TEST_CORE_CDSP));
 
 /* ------------------------------------------------------------------ */
 
