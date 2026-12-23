@@ -43,6 +43,7 @@ struct fastrpc_domain_status_notif {
 
 static QList             domain_status_notif_list;
 static pthread_mutex_t   domain_status_notif_mut = PTHREAD_MUTEX_INITIALIZER;
+static bool              domains_atfork_registered;
 
 void fastrpc_domains_table_lock(void)
 {
@@ -51,6 +52,19 @@ void fastrpc_domains_table_lock(void)
 
 void fastrpc_domains_table_unlock(void)
 {
+	pthread_mutex_unlock(&g_domain_table.mut);
+}
+
+static void fastrpc_domains_atfork_prepare(void)
+{
+	pthread_mutex_lock(&g_domain_table.mut);
+	pthread_mutex_lock(&domain_status_notif_mut);
+}
+
+static void fastrpc_domains_atfork_resume(void)
+{
+	/* Release locks acquired by the forking thread in both processes. */
+	pthread_mutex_unlock(&domain_status_notif_mut);
 	pthread_mutex_unlock(&g_domain_table.mut);
 }
 
@@ -236,6 +250,11 @@ bail:
 void fastrpc_domain_table_init(void)
 {
 	HASH_TABLE_OBJ_INIT(g_domain_table);
+	if (!domains_atfork_registered &&
+	    pthread_atfork(fastrpc_domains_atfork_prepare,
+			   fastrpc_domains_atfork_resume,
+			   fastrpc_domains_atfork_resume) == 0)
+		domains_atfork_registered = true;
 }
 
 void fastrpc_domain_table_deinit(void)

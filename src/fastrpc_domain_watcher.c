@@ -59,6 +59,9 @@ static fastrpc_dev_watcher_t g_poller = {
 	.inotify_fd     = -1,
 	.inotify_wd     = -1,
 };
+static bool atfork_registered;
+
+static void fastrpc_domain_watcher_child_reset(void);
 
 void fastrpc_domain_watcher_mark_domains_exist(void)
 {
@@ -264,6 +267,9 @@ void fastrpc_domain_watcher_init(const fastrpc_domain_watcher_config_t *cfg)
 		return;
 
 	g_poller.cfg = *cfg;
+	if (!atfork_registered &&
+	    pthread_atfork(NULL, NULL, fastrpc_domain_watcher_child_reset) == 0)
+		atfork_registered = true;
 
 	fastrpc_watcher_setup_mode();
 
@@ -307,4 +313,29 @@ void fastrpc_domain_watcher_deinit(void)
 	}
 	g_poller.thread_running = false;
 	g_poller.domains_exist  = false;
+}
+
+static void fastrpc_domain_watcher_child_reset(void)
+{
+	/* fork() leaves only the calling thread. Closing the child's descriptors
+	 * releases its references without removing the parent's inotify watch or
+	 * writing to the parent's exit pipe. */
+	if (g_poller.exit_pipe[0] != -1)
+		close(g_poller.exit_pipe[0]);
+	if (g_poller.exit_pipe[1] != -1)
+		close(g_poller.exit_pipe[1]);
+	if (g_poller.inotify_fd != -1)
+		close(g_poller.inotify_fd);
+
+	g_poller.thread         = 0;
+	g_poller.thread_running = false;
+	g_poller.exit_pipe[0]   = -1;
+	g_poller.exit_pipe[1]   = -1;
+	g_poller.domains_exist  = false;
+	g_poller.mode           = WATCHER_MODE_POLLING;
+	g_poller.inotify_fd     = -1;
+	g_poller.inotify_wd     = -1;
+
+	if (g_poller.cfg.child_reset_fn)
+		g_poller.cfg.child_reset_fn();
 }
