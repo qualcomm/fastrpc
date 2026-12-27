@@ -68,6 +68,8 @@ LIBDEFAULT_LISTENER_SOURCES = \
 				adsp_default_listener_stub.c \
 				adsp_default_listener1_stub.c
 
+LIBSENSORSPD_LISTENER_SOURCES = $(LIBDEFAULT_LISTENER_SOURCES)
+
 if ANDROID_CC
 USE_LOG = -llog
 libadsprpc_la_LIBADD = -ldl -lm $(USE_LOG)
@@ -92,6 +94,12 @@ libadsp_default_listener_la_SOURCES = $(LIBDEFAULT_LISTENER_SOURCES)
 libadsp_default_listener_la_DEPENDENCIES = libadsprpc.la
 libadsp_default_listener_la_LDFLAGS = libadsprpc.la -shared -module $(USE_LOG) -version-number @LT_VERSION_NUMBER@ $(LIBDSPRPC_LDFLAGS)
 libadsp_default_listener_la_CFLAGS = $(ADSP_CFLAGS) -DUSE_SYSLOG
+
+lib_LTLIBRARIES += libadsp_sensorspd_listener.la
+libadsp_sensorspd_listener_la_SOURCES = $(LIBSENSORSPD_LISTENER_SOURCES)
+libadsp_sensorspd_listener_la_DEPENDENCIES = libadsprpc.la
+libadsp_sensorspd_listener_la_LDFLAGS = libadsprpc.la -shared -module $(USE_LOG) -version-number @LT_VERSION_NUMBER@ $(LIBDSPRPC_LDFLAGS)
+libadsp_sensorspd_listener_la_CFLAGS = $(ADSP_CFLAGS) -DUSE_SYSLOG -DSENSORSPD_LISTENER
 
 CDSP_CFLAGS = $(LIBDSPRPC_CFLAGS) -DDEFAULT_DOMAIN_ID=3
 
@@ -119,11 +127,17 @@ libsdsp_default_listener_la_DEPENDENCIES = libsdsprpc.la
 libsdsp_default_listener_la_LDFLAGS = libsdsprpc.la -shared -module $(USE_LOG) -version-number @LT_VERSION_NUMBER@ $(LIBDSPRPC_LDFLAGS)
 libsdsp_default_listener_la_CFLAGS = $(SDSP_CFLAGS) -DUSE_SYSLOG
 
+lib_LTLIBRARIES += libsdsp_sensorspd_listener.la
+libsdsp_sensorspd_listener_la_SOURCES = $(LIBSENSORSPD_LISTENER_SOURCES)
+libsdsp_sensorspd_listener_la_DEPENDENCIES = libsdsprpc.la
+libsdsp_sensorspd_listener_la_LDFLAGS = libsdsprpc.la -shared -module $(USE_LOG) -version-number @LT_VERSION_NUMBER@ $(LIBDSPRPC_LDFLAGS)
+libsdsp_sensorspd_listener_la_CFLAGS = $(SDSP_CFLAGS) -DUSE_SYSLOG -DSENSORSPD_LISTENER
+
 sbin_PROGRAMS = adsprpcd cdsprpcd sdsprpcd gdsprpcd
 
 adsprpcddir = $(libdir)
 adsprpcd_SOURCES = dsprpcd.c
-adsprpcd_DEPENDENCIES = libadsp_default_listener.la
+adsprpcd_DEPENDENCIES = libadsp_default_listener.la libadsp_sensorspd_listener.la
 adsprpcd_CFLAGS = -I$(top_srcdir)/inc -DDEFAULT_DOMAIN_ID=0 -DUSE_SYSLOG -DUSE_ADSP
 adsprpcd_LDADD = -ldl $(USE_LOG)
 
@@ -137,7 +151,7 @@ cdsprpcd_LDADD =  -ldl $(USE_LOG)
 
 sdsprpcddir = $(libdir)
 sdsprpcd_SOURCES = dsprpcd.c
-sdsprpcd_DEPENDENCIES = libsdsp_default_listener.la
+sdsprpcd_DEPENDENCIES = libsdsp_default_listener.la libsdsp_sensorspd_listener.la
 sdsprpcd_CFLAGS = -I$(top_srcdir)/inc -DDEFAULT_DOMAIN_ID=2 -DUSE_SYSLOG -DUSE_SDSP
 sdsprpcd_LDADD =  -ldl $(USE_LOG)
 
