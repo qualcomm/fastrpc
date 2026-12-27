@@ -5,6 +5,8 @@
 #define __APPS_STD_INTERNAL_H__
 
 #include "apps_std.h"
+#include <stdbool.h>
+#include <stddef.h>
 
 /**
   * @brief Macros used in apps_std
@@ -31,5 +33,13 @@
 int fopen_from_dirlist(const char *dirList, const char *delim,
     const char *mode, const char *name, int domain, apps_std_FILE *psout,
     char **out_path);
+
+/*
+ * Lets a listener redirect the file names the DSP passes to apps_std. The
+ * callback returns name unchanged, or the replacement written to buf.
+ */
+typedef const char *(*apps_std_path_map_fn)(const char *name, char *buf,
+                                            size_t len, bool write);
+void fastrpc_apps_std_set_path_map(apps_std_path_map_fn fn);
 
 #endif /*__APPS_STD_INTERNAL_H__*/

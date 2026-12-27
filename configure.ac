@@ -23,7 +23,7 @@ AM_CONDITIONAL([ANDROID_CC],
 
 # Add shared object versioning
 m4_define([LT_MAJOR], [1])
-m4_define([LT_MINOR], [0])
+m4_define([LT_MINOR], [1])
 m4_define([LT_PATCH], [0])
 
 AC_SUBST([LT_VERSION], LT_MAJOR.LT_MINOR)
@@ -103,6 +103,12 @@ AC_ARG_WITH([udevrulesdir],
   [PKG_CHECK_VAR([udevdir], [udev], [udevdir], [udevrulesdir="${udevdir}/rules.d"], [udevrulesdir="/lib/udev/rules.d"])])
 AC_MSG_NOTICE([udev rules directory: $udevrulesdir])
 AC_SUBST([udevrulesdir])
+
+AC_ARG_ENABLE([sensorspd-rules],
+  [AS_HELP_STRING([--disable-sensorspd-rules],
+                  [Do not install udev rules starting the sensors PD daemon])],
+  [], [enable_sensorspd_rules=yes])
+AM_CONDITIONAL([SENSORSPD_RULES], [test "x$enable_sensorspd_rules" = "xyes"])
 
 # Configure sysusers directory option (--with-sysusersdir)
 AC_ARG_WITH([sysusersdir],

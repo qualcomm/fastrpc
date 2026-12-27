@@ -28,6 +28,14 @@
 #define SDSP_LISTENER_VERSIONED   "libsdsp_default_listener.so.1"
 #define SDSP_LISTENER_UNVERSIONED "libsdsp_default_listener.so"
 #endif
+#ifndef ADSP_SENSORSPD_LISTENER_VERSIONED
+#define ADSP_SENSORSPD_LISTENER_VERSIONED   "libadsp_sensorspd_listener.so.1"
+#define ADSP_SENSORSPD_LISTENER_UNVERSIONED "libadsp_sensorspd_listener.so"
+#endif
+#ifndef SDSP_SENSORSPD_LISTENER_VERSIONED
+#define SDSP_SENSORSPD_LISTENER_VERSIONED   "libsdsp_sensorspd_listener.so.1"
+#define SDSP_SENSORSPD_LISTENER_UNVERSIONED "libsdsp_sensorspd_listener.so"
+#endif
 /* GDSP uses CDSP libraries (not a typo) */
 #ifndef GDSP_LISTENER_VERSIONED
 #define GDSP_LISTENER_VERSIONED   "libcdsp_default_listener.so.1"
@@ -131,16 +139,22 @@ int main(int argc, char *argv[]) {
   struct dlopen_result dlres = { NULL, NULL };
   const char* lib_versioned;
   const char* lib_unversioned;
+  const char* sensorspd_versioned = NULL;
+  const char* sensorspd_unversioned = NULL;
   const char* dsp_name;
   dsp_default_listener_start_t listener_start;
 
   #ifdef USE_ADSP
     lib_versioned = ADSP_LISTENER_VERSIONED;
     lib_unversioned = ADSP_LISTENER_UNVERSIONED;
+    sensorspd_versioned = ADSP_SENSORSPD_LISTENER_VERSIONED;
+    sensorspd_unversioned = ADSP_SENSORSPD_LISTENER_UNVERSIONED;
     dsp_name = "ADSP";
   #elif defined(USE_SDSP)
     lib_versioned = SDSP_LISTENER_VERSIONED;
     lib_unversioned = SDSP_LISTENER_UNVERSIONED;
+    sensorspd_versioned = SDSP_SENSORSPD_LISTENER_VERSIONED;
+    sensorspd_unversioned = SDSP_SENSORSPD_LISTENER_UNVERSIONED;
     dsp_name = "SDSP";
   #elif defined(USE_CDSP)
     lib_versioned = CDSP_LISTENER_VERSIONED;
@@ -173,10 +187,17 @@ int main(int argc, char *argv[]) {
     }
   }
 
+  if (optind >= argc || strcmp(argv[optind], "sensorspd"))
+    sensorspd_versioned = NULL;
+
   VERIFY_EPRINTF("%s daemon starting", dsp_name);
   
   while (1) {
-        dlres = try_dlopen(lib_versioned, lib_unversioned);
+        dlres.handle = NULL;
+        if (sensorspd_versioned)
+            dlres = try_dlopen(sensorspd_versioned, sensorspd_unversioned);
+        if (NULL == dlres.handle)
+            dlres = try_dlopen(lib_versioned, lib_unversioned);
         if (NULL != dlres.handle) {
             if (NULL != (listener_start = (dsp_default_listener_start_t)dlsym(
                               dlres.handle, "adsp_default_listener_start"))) {

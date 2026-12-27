@@ -67,6 +67,8 @@ noinst_HEADERS = \
 	sbuf.h \
 	sbuf_parser.h \
 	shared.h \
+	sns_paths.h \
+	sns_registry.h \
 	std_dtoa.h \
 	uthash.h \
 	verify.h \

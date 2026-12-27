@@ -156,6 +156,31 @@ static void get_dsp_lib_path(const char *machine_name, const char *filepath, cha
   fclose(file);
 }
 
+static char board_dir[PATH_MAX];
+
+/* The board directory is the parent of the first DSP_LIBRARY_PATH entry */
+static void set_board_dir(const char *dsp_lib_paths) {
+  char dir[PATH_MAX];
+  char *p;
+  int len;
+
+  len = snprintf(dir, sizeof(dir), "%s/%.*s", CONFIG_BASE_DIR,
+                 (int)strcspn(dsp_lib_paths, ";"), dsp_lib_paths);
+  if (len < 0 || len >= (int)sizeof(dir))
+    return;
+  while (len > 1 && dir[len - 1] == '/')
+    dir[--len] = '\0';
+  p = strrchr(dir, '/');
+  if (!p || p == dir)
+    return;
+  *p = '\0';
+  strlcpy(board_dir, dir, sizeof(board_dir));
+}
+
+const char *fastrpc_get_board_dir(void) {
+  return board_dir[0] ? board_dir : NULL;
+}
+
 static void parse_config_dir(char *machine_name) {
   DIR *dir = opendir(CONFIG_DIR);
   struct dirent *entry;
@@ -185,6 +210,7 @@ static void parse_config_dir(char *machine_name) {
   }
 
   if (dsp_lib_paths[0] != '\0') {
+    set_board_dir(dsp_lib_paths);
     strlcpy(DSP_LIBS_LOCATION, CONFIG_BASE_DIR, sizeof(DSP_LIBS_LOCATION));
     //append slash in case user passed config base dir doesn't end with slash '/'
     strlcat(DSP_LIBS_LOCATION, "/", sizeof(DSP_LIBS_LOCATION));
