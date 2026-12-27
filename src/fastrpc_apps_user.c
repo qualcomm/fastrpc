@@ -4284,6 +4284,8 @@ static int remote_init(int domain) {
            __func__, domain);
       flags = FASTRPC_INIT_ATTACH_SENSORS;
       ioErr = ioctl_init(dev, flags, 0, (unsigned char *)0, 0, -1, 0, 0, 0, 0);
+      /* Not -1 means the DSP itself refused the attach: it has no sensors PD */
+      VERIFYC(ioErr == 0 || ioErr == -1, AEE_EUNSUPPORTED);
       VERIFYC((!ioErr || errno == ENOTTY || errno == ENXIO || errno == EINVAL),
               AEE_ERPC);
     } else if (pd_type == USERPD) {
