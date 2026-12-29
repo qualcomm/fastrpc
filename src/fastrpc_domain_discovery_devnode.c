@@ -176,8 +176,9 @@ static void fastrpc_legacy_lookup(const char *base, int *legacy_id,
  * fine here.
  *
  * Some instances only ever expose the secure node (no plain non-secure
- * node), so try secure first and fall back to non-secure on ENOENT/EACCES,
- * mirroring open_device_node()'s existing secure-then-non-secure order.
+ * node), so try secure first and fall back to non-secure on
+ * ENOENT/EACCES/EPERM, mirroring open_device_node()'s existing
+ * secure-then-non-secure order.
  */
 static bool fastrpc_probe_adsp_is_hpass(const char *base)
 {
@@ -197,7 +198,7 @@ static bool fastrpc_probe_adsp_is_hpass(const char *base)
 
 	devpath = secure_path;
 	fd = open(devpath, O_NONBLOCK);
-	if (fd < 0 && (errno == ENOENT || errno == EACCES)) {
+	if (fd < 0 && (errno == ENOENT || errno == EACCES || errno == EPERM)) {
 		devpath = non_secure_path;
 		fd = open(devpath, O_NONBLOCK);
 	}
