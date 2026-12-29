@@ -3638,7 +3638,9 @@ int open_device_node(int domain_id) {
            "%s: opened secure device node %s -> fd %d for domain %d, sess %d",
            __func__, secure_dev, dev, domain_id, sess_id);
     }
-    if ((dev < 0) && ((errno == ENOENT) || (errno == EACCES))) {
+    /* A device cgroup (e.g. systemd's DeviceAllow=) denies access with EPERM */
+    if ((dev < 0) &&
+        ((errno == ENOENT) || (errno == EACCES) || (errno == EPERM))) {
       FARF(RUNTIME_RPC_HIGH,
            "Device node %s open failed for domain %d (errno %s),"
            "falling back to node %s \n",
