@@ -24,6 +24,7 @@ typedef struct {
     int  (*rescan_fn)(void);        /* full rescan of the watched source */
     void (*handle_event_fn)(const char *name, bool appeared); /* incremental
                                       * update for one inotify create/delete event */
+    void (*child_reset_fn)(void);       /* reset backend state in a fork child */
 } fastrpc_domain_watcher_config_t;
 
 /*
